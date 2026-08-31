@@ -1,0 +1,3 @@
+[submodule "laptop1"]
+	path = laptop1
+	url = https://github.com/sk101-art/p1.git
