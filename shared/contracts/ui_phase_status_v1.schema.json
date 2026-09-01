@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://auto-sre.local/contracts/ui_phase_status_v1.schema.json",
+  "title": "Auto-SRE UI Phase Status v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "revision",
+    "component",
+    "display_name",
+    "sequence",
+    "state",
+    "progress_percent",
+    "message",
+    "run_id",
+    "observed_at",
+    "source",
+    "connection",
+    "counts",
+    "artifacts",
+    "next_expected_event"
+  ],
+  "properties": {
+    "schema_version": {"const": "ui.phase-status.v1"},
+    "revision": {"type": "integer", "minimum": 0},
+    "component": {
+      "enum": ["phase1", "phase2", "phase3", "phase4", "rl", "business_impact", "hermes"]
+    },
+    "display_name": {"type": "string", "minLength": 1},
+    "sequence": {"type": "integer", "minimum": 1},
+    "state": {
+      "enum": [
+        "NOT_CONNECTED",
+        "PENDING",
+        "STARTING",
+        "RUNNING",
+        "SUCCEEDED",
+        "FAILED",
+        "WAITING_FOR_INPUT",
+        "INPUT_READY",
+        "SKIPPED",
+        "STOPPED"
+      ]
+    },
+    "progress_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+    "message": {"type": "string"},
+    "run_id": {"type": ["string", "null"]},
+    "observed_at": {"type": "string", "format": "date-time"},
+    "started_at": {"type": ["string", "null"]},
+    "finished_at": {"type": ["string", "null"]},
+    "source": {"type": "string", "minLength": 1},
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connected", "mode", "endpoint"],
+      "properties": {
+        "connected": {"type": "boolean"},
+        "mode": {"type": "string"},
+        "endpoint": {"type": ["string", "null"]}
+      }
+    },
+    "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "path", "sha256"],
+        "properties": {
+          "kind": {"type": "string"},
+          "path": {"type": "string"},
+          "sha256": {"type": ["string", "null"], "pattern": "^[a-fA-F0-9]{64}$"}
+        }
+      }
+    },
+    "next_expected_event": {"type": ["string", "null"]},
+    "error": {"type": ["string", "null"]}
+  }
+}

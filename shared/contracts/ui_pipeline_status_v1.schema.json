@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://auto-sre.local/contracts/ui_pipeline_status_v1.schema.json",
+  "title": "Auto-SRE UI Pipeline Status v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "revision",
+    "scope",
+    "state",
+    "progress_percent",
+    "run_id",
+    "observed_at",
+    "service_ready",
+    "components"
+  ],
+  "properties": {
+    "schema_version": {"const": "ui.pipeline-status.v1"},
+    "revision": {"type": "integer", "minimum": 0},
+    "scope": {"const": "auto-sre"},
+    "state": {"enum": ["STARTING", "RUNNING", "LAPTOP1_READY", "FAILED", "STOPPED"]},
+    "progress_percent": {"type": "integer", "minimum": 0, "maximum": 100},
+    "run_id": {"type": ["string", "null"]},
+    "observed_at": {"type": "string", "format": "date-time"},
+    "service_ready": {"type": "boolean"},
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["component", "state", "path"],
+        "properties": {
+          "component": {"type": "string"},
+          "state": {"type": "string"},
+          "path": {"type": "string"}
+        }
+      }
+    }
+  }
+}
