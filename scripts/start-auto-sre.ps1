@@ -18,6 +18,7 @@ $Phase1ProcessFile = Join-Path $StateRoot "phase1-processes.json"
 $StatusPidFile = Join-Path $StateRoot "status-sync.pid"
 $StartedPhase1Processes = @()
 $StatusProcess = $null
+$CollectorScripts = @("continuous_telemetry.py", "frontend_data_sync.py", "monitor_ram.py")
 
 New-Item -ItemType Directory -Force -Path $StateRoot, $LogRoot | Out-Null
 Set-Location $ParentRoot
@@ -32,6 +33,76 @@ function Test-PidIdentity {
     if ($ProcessId -le 0) { return $false }
     $Process = Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction SilentlyContinue
     return [bool]($Process -and $Process.CommandLine -match [regex]::Escape($ExpectedCommand))
+}
+
+function Read-CollectorManifest {
+    param([string]$Path)
+    $Document = Get-Content $Path -Raw | ConvertFrom-Json
+    if ($null -eq $Document) { throw "Collector PID manifest is empty: $Path" }
+
+    $Properties = @($Document.PSObject.Properties.Name)
+    if ($Properties -contains "schema_version") {
+        if ($Document.schema_version -ne "auto-sre.process-manifest.v1" -or
+            $Document.owner -ne "tcp_aum" -or $null -eq $Document.processes) {
+            throw "Collector PID manifest has an unsupported schema or owner"
+        }
+        $Entries = @($Document.processes)
+    } else {
+        # Backward compatibility for the pre-v1 manifest written by the first RC.
+        $Entries = @($Document)
+    }
+
+    if ($Entries.Count -ne $CollectorScripts.Count) {
+        throw "Collector PID manifest must contain exactly $($CollectorScripts.Count) processes"
+    }
+
+    $SeenPids = @{}
+    $SeenScripts = @{}
+    foreach ($Entry in $Entries) {
+        $CollectorPid = 0
+        if (-not [int]::TryParse([string]$Entry.pid, [ref]$CollectorPid) -or $CollectorPid -le 0) {
+            throw "Collector PID manifest contains an invalid PID"
+        }
+        $ScriptName = [string]$Entry.script
+        if ($ScriptName -notin $CollectorScripts) {
+            throw "Collector PID manifest contains an unapproved script: $ScriptName"
+        }
+        if ($SeenPids.ContainsKey($CollectorPid) -or $SeenScripts.ContainsKey($ScriptName)) {
+            throw "Collector PID manifest contains duplicate PIDs or scripts"
+        }
+        $SeenPids[$CollectorPid] = $true
+        $SeenScripts[$ScriptName] = $true
+    }
+    return $Entries
+}
+
+function Write-CollectorManifest {
+    param([array]$Entries)
+    $Manifest = [ordered]@{
+        schema_version = "auto-sre.process-manifest.v1"
+        owner = "tcp_aum"
+        created_at = [DateTime]::UtcNow.ToString("o")
+        working_directory = $Laptop1Root
+        processes = @($Entries)
+    }
+    $TemporaryPath = "$Phase1ProcessFile.$([Guid]::NewGuid().ToString('N')).tmp"
+    try {
+        $Manifest | ConvertTo-Json -Depth 5 | Set-Content $TemporaryPath -Encoding utf8
+        Move-Item $TemporaryPath $Phase1ProcessFile -Force
+    } finally {
+        Remove-Item $TemporaryPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Assert-NoUntrackedCollectors {
+    $Untracked = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+        $Command = [string]$_.CommandLine
+        $CollectorScripts | Where-Object { $Command -match [regex]::Escape($_) }
+    })
+    if ($Untracked.Count -gt 0) {
+        $Ids = ($Untracked | ForEach-Object { $_.ProcessId }) -join ", "
+        throw "Untracked Phase 1 collectors are already running (PID(s): $Ids). Stop or inspect them before startup"
+    }
 }
 
 function Start-TrackedPython {
@@ -175,20 +246,36 @@ try {
     Write-Host "[6/8] Starting continuous Phase 1 collectors..." -ForegroundColor Yellow
     $ExistingCollectorsHealthy = $false
     if (Test-Path $Phase1ProcessFile) {
-        try {
-            $ExistingCollectors = @(Get-Content $Phase1ProcessFile -Raw | ConvertFrom-Json)
-            $ExistingCollectorsHealthy = $ExistingCollectors.Count -eq 3
-            foreach ($Entry in $ExistingCollectors) {
-                if (-not (Test-PidIdentity ([int]$Entry.pid) ([string]$Entry.script))) { $ExistingCollectorsHealthy = $false }
+        $ExistingCollectors = @(Read-CollectorManifest $Phase1ProcessFile)
+        $LiveCollectorCount = 0
+        foreach ($Entry in $ExistingCollectors) {
+            $ExistingProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$Entry.pid)" -ErrorAction SilentlyContinue
+            if ($ExistingProcess) {
+                if ($ExistingProcess.CommandLine -notmatch [regex]::Escape([string]$Entry.script)) {
+                    throw "Collector manifest PID $($Entry.pid) now belongs to another process; refusing unsafe startup"
+                }
+                $LiveCollectorCount += 1
             }
-        } catch { $ExistingCollectorsHealthy = $false }
+        }
+        if ($LiveCollectorCount -eq $CollectorScripts.Count) {
+            $ExistingCollectorsHealthy = $true
+        } elseif ($LiveCollectorCount -eq 0) {
+            Remove-Item $Phase1ProcessFile -Force
+        } else {
+            throw "Only $LiveCollectorCount/$($CollectorScripts.Count) tracked collectors are running; run STOP_AUTO_SRE.bat before restart"
+        }
     }
     if (-not $ExistingCollectorsHealthy) {
-        Remove-Item $Phase1ProcessFile -Force -ErrorAction SilentlyContinue
+        Assert-NoUntrackedCollectors
         Start-TrackedPython $Phase1Python "continuous_telemetry.py"
         Start-TrackedPython $Phase1Python "frontend_data_sync.py"
         Start-TrackedPython $Phase1Python "monitor_ram.py"
-        $StartedPhase1Processes | ConvertTo-Json | Set-Content $Phase1ProcessFile -Encoding utf8
+        foreach ($Entry in $StartedPhase1Processes) {
+            if (-not (Test-PidIdentity ([int]$Entry.pid) ([string]$Entry.script))) {
+                throw "Collector $($Entry.script) failed identity verification after startup"
+            }
+        }
+        Write-CollectorManifest $StartedPhase1Processes
         if ($CollectionWarmupSeconds -gt 0) {
             Write-Host "      Allowing collectors to warm for $CollectionWarmupSeconds seconds..." -ForegroundColor DarkGray
             Start-Sleep -Seconds $CollectionWarmupSeconds
