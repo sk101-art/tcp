@@ -145,14 +145,26 @@ try {
     }
 
     Write-Host "[5/8] Waiting for container initialization..." -ForegroundColor Yellow
-    $ContainerDeadline = (Get-Date).AddSeconds(180)
-    do {
-        $Unhealthy = @(& docker ps --filter "health=unhealthy" --format "{{.Names}}")
-        $Starting = @(& docker ps --filter "health=starting" --format "{{.Names}}")
-        if ($Unhealthy.Count -eq 0 -and $Starting.Count -eq 0) { break }
-        Start-Sleep -Seconds 3
-    } while ((Get-Date) -lt $ContainerDeadline)
-    if ((Get-Date) -ge $ContainerDeadline) { throw "Docker services did not become healthy within 180 seconds" }
+    Push-Location $Laptop1Root
+    try {
+        $ExpectedServices = @(& docker compose config --services).Count
+        Assert-LastExitCode "docker compose service inventory"
+        $ContainerDeadline = (Get-Date).AddSeconds(180)
+        $ContainersReady = $false
+        do {
+            $RunningServices = @(& docker compose ps --status running --services)
+            $Rows = @(& docker compose ps --format json | ConvertFrom-Json)
+            $UnreadyHealth = @($Rows | Where-Object { $_.Health -and $_.Health -ne "healthy" })
+            if ($ExpectedServices -gt 0 -and $RunningServices.Count -ge $ExpectedServices -and $UnreadyHealth.Count -eq 0) {
+                $ContainersReady = $true
+                break
+            }
+            Start-Sleep -Seconds 3
+        } while ((Get-Date) -lt $ContainerDeadline)
+        if (-not $ContainersReady) { throw "Docker services did not become healthy within 180 seconds" }
+    } finally {
+        Pop-Location
+    }
 
     Write-Host "[6/8] Starting continuous Phase 1 collectors..." -ForegroundColor Yellow
     $ExistingCollectorsHealthy = $false
