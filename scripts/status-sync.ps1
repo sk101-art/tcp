@@ -38,11 +38,7 @@ function Write-AtomicJson {
     $Temporary = Join-Path $Directory (".{0}.{1}.tmp" -f [IO.Path]::GetFileName($Path), [guid]::NewGuid().ToString("N"))
     $Json = $Value | ConvertTo-Json -Depth 20
     Set-Content -LiteralPath $Temporary -Value $Json -Encoding utf8
-    if (Test-Path -LiteralPath $Path) {
-        [IO.File]::Replace($Temporary, $Path, $null, $true)
-    } else {
-        [IO.File]::Move($Temporary, $Path)
-    }
+    Move-Item -LiteralPath $Temporary -Destination $Path -Force
 }
 
 function Get-RelativePath {

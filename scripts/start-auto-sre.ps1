@@ -81,14 +81,20 @@ try {
         throw "Laptop 1 is $Laptop1Commit; expected pinned commit $ExpectedLaptop1Commit"
     }
 
+    $Phase1Requirements = if (Test-Path (Join-Path $Laptop1Root "requirements-phase1.txt")) {
+        Join-Path $Laptop1Root "requirements-phase1.txt"
+    } else {
+        Join-Path $Laptop1Root "requirements.txt"
+    }
+
     foreach ($Required in @($StatusScript,
             (Join-Path $Laptop1Root "phase1_processor.py"),
             (Join-Path $Laptop1Root "package_ml_dataset.py"),
-            (Join-Path $Laptop1Root "requirements-phase1.txt"),
+            $Phase1Requirements,
             (Join-Path $Laptop1Root "requirements-phase2.txt"))) {
         if (-not (Test-Path $Required -PathType Leaf)) { throw "Required file is missing: $Required" }
     }
-    $Phase1Python = New-IsolatedEnvironment (Join-Path $Laptop1Root ".venv-phase1") (Join-Path $Laptop1Root "requirements-phase1.txt") "Phase 1"
+    $Phase1Python = New-IsolatedEnvironment (Join-Path $Laptop1Root ".venv-phase1") $Phase1Requirements "Phase 1"
     $Phase2Python = New-IsolatedEnvironment (Join-Path $Laptop1Root ".venv-phase2") (Join-Path $Laptop1Root "requirements-phase2.txt") "Phase 2"
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { throw "Docker is not installed or not on PATH" }
     & docker info *> $null
