@@ -1,94 +1,70 @@
-# tcp_aum — Auto-SRE Platform (Parent / Monorepo Shell)
+# tcp_aum — Auto-SRE parent orchestrator
 
-The parent repository that assembles the Auto-SRE platform from independent
-per-laptop repositories. Each laptop is added as a **git submodule**, so each
-laptop team keeps full ownership of its own code, tests, and release process
-while the parent provides a single place to track which version of each
-laptop is currently integrated.
+This private parent repository pins independently owned laptop repositories and
+provides the stable integration surface for the complete Auto-SRE platform.
 
-## Repository layout
+## Current topology
 
-```
-tcp_aum/
-├── laptop1/      # submodule -> https://github.com/sk101-art/p1.git
-├── laptop2/      # future: submodule -> sk101-art/p2
-├── ui/           # future: submodule -> sk101-art/ui
-├── shared/       # shared contracts/config, only if needed
-├── docs/         # architecture and integration documentation
-├── scripts/      # parent-level helper scripts
-└── README.md
-```
+| Path | Source | State |
+|---|---|---|
+| `laptop1` | `sk101-art/p1` | Phase 1 + frozen Phase 2 + Phase 3 handoff |
+| `laptop2` | future `sk101-art/p2` | placeholder for Phase 3 + Phase 4 |
+| `ui` | future UI repository | placeholder |
+| `shared/contracts` | parent-owned | UI status contracts |
 
-| Path      | Source                    | Status   |
-| --------- | ------------------------- | -------- |
-| `laptop1` | `sk101-art/p1`            | ✅ added |
-| `laptop2` | `sk101-art/p2`            | later    |
-| `ui`      | `sk101-art/ui`            | later    |
-| `shared`  | (in-repo, only if needed) | optional |
+The `laptop1` git submodule is pinned to the validated integration commit. Code
+changes remain in the laptop repository; this parent records the exact version
+used by the assembled system.
 
-## Cloning
+## Clone
 
-Because this repository uses submodules, clone with:
-
-```bash
+```powershell
 git clone --recurse-submodules https://github.com/sk101-art/tcp_aum.git
+Set-Location tcp_aum
 ```
 
-If you already cloned without submodules:
+For an existing clone:
 
-```bash
+```powershell
+git pull --ff-only origin main
+git submodule sync --recursive
 git submodule update --init --recursive
 ```
 
-## The submodule workflow
+## One-click Windows operation
 
-Code changes happen **inside the laptop repositories** (e.g. `p1`). The parent
-repo only records *which commit* of each laptop is active.
+Double-click or run:
 
-1. Make and commit changes inside `laptop1/` (the `p1` checkout):
-   ```bash
-   cd laptop1
-   git checkout main
-   git pull
-   # ...edit, test, commit, push...
-   git push origin main
-   ```
-2. Update the pointer in the parent and push:
-   ```bash
-   cd ..
-   git add laptop1
-   git commit -m "chore: bump laptop1 -> <sha>"
-   git push origin main
-   ```
-
-> **Never commit unrelated code directly into the parent.** The parent tracks
-> submodule pointers and shared scaffolding only.
-
-## Keeping a laptop on a pinned commit
-
-A submodule pointer is a commit SHA recorded in the parent. To pin (or restore)
-a laptop to a specific commit:
-
-```bash
-cd laptop1
-git checkout <commit-sha>
-cd ..
-git add laptop1
-git commit -m "chore: pin laptop1 to <commit-sha>"
+```powershell
+.\START_AUTO_SRE.bat
 ```
 
-## Adding a new laptop (repeatable pattern)
+The launcher performs a safe, non-destructive startup and one complete Laptop 1
+run. It does not delete Docker volumes. To start services without immediately
+creating a Phase 1 dataset:
 
-1. Create the laptop repository, e.g. `sk101-art/p2`.
-2. From the parent root:
-   ```bash
-   git submodule add https://github.com/sk101-art/p2.git laptop2
-   git add .gitmodules laptop2
-   git commit -m "feat: add laptop2 as project submodule"
-   git push origin main
-   ```
-3. Repeat for `ui` and any other component.
+```powershell
+.\scripts\start-auto-sre.ps1 -SkipPhase1Run
+```
 
-## Docs
+Stop only the tracked Auto-SRE processes while preserving data:
 
-See [docs/architecture.md](docs/architecture.md) for the full architecture.
+```powershell
+.\STOP_AUTO_SRE.bat
+```
+
+Live UI projections are available under `runtime/status_bar/`. See
+[`docs/status-boundary.md`](docs/status-boundary.md) for contracts, state
+meanings, BI/RL placeholders, and the future NATS synchronization boundary.
+
+## Submodule maintenance
+
+Laptop code is developed and validated in its own repository. After merging a
+laptop release, update only the parent pointer:
+
+```powershell
+.\scripts\bump-submodule.ps1 -Submodule laptop1 -Branch integration/laptop1-phase1-phase2 -Message "chore: bump laptop1"
+```
+
+Never place runtime artifacts or secrets in this repository. `runtime/` and
+`.env` files remain local.
