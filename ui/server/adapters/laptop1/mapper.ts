@@ -1,4 +1,4 @@
-﻿import { Laptop1Status, CanonicalTopology, TimeSeriesPoint, AnalyticsData } from "./schemas";
+import { Laptop1Status, CanonicalTopology, TimeSeriesPoint, AnalyticsData } from "./schemas";
 import { calculateFreshness, FreshnessStatus } from "./freshness";
 
 export interface UiHealthResponse {
@@ -105,8 +105,6 @@ export function mapInfrastructure(status: Laptop1Status | null) {
 }
 
 function normalizeServiceName(name: string): string {
-  // Sometimes containers might be prefixed or suffixed, though typically they match.
-  // We'll trust exact matches for now, or strip 'tcp_aum-' prefixes if any exist.
   return name.replace(/^tcp_aum-/, '').replace(/-1$/, '');
 }
 
@@ -134,13 +132,12 @@ export function mapTopology(canonical: CanonicalTopology | null, status: Laptop1
       } else if (liveStatus.health_score >= 90) {
         healthState = 'healthy';
       } else if (liveStatus.health_score >= 50) {
-        healthState = 'warning'; // UI expects 'warning' or 'degraded'
+        healthState = 'warning';
       } else {
         healthState = 'critical';
       }
     }
 
-    // Role from labels
     let type = 'service';
     if (serviceConfig.labels) {
       if (Array.isArray(serviceConfig.labels)) {
@@ -155,16 +152,15 @@ export function mapTopology(canonical: CanonicalTopology | null, status: Laptop1
       id: normalizedName,
       name: normalizedName,
       type,
-      status: healthState, // UI maps this directly
+      status: healthState,
       healthScore: liveStatus?.health_score ?? null,
-      cpu: liveStatus ? \\%\ : '—',
-      mem: liveStatus ? \\%\ : '—',
-      latency: '—', // Laptop 1 doesn't provide edge latency universally
+      cpu: liveStatus ? `${liveStatus.cpu_percent}%` : '—',
+      mem: liveStatus ? `${liveStatus.memory_percent}%` : '—',
+      latency: '—',
       errors: '—',
       anomalyScore: liveStatus?.anomaly_score ?? null
     });
 
-    // Parse edges from depends_on
     if (serviceConfig.depends_on) {
       let deps: string[] = [];
       if (Array.isArray(serviceConfig.depends_on)) {
@@ -197,12 +193,9 @@ export function mapTimeSeries(data: TimeSeriesPoint[] | null, filters: { window?
     filtered = filtered.filter(d => d.container === filters.service);
   }
   
-  // Naive window filter assuming time is sorted or we just take the last N items.
-  // The actual JSON is large, we should return bounded points.
   if (filters.limit) {
     filtered = filtered.slice(-filters.limit);
   } else {
-    // Default limit
     filtered = filtered.slice(-100);
   }
   

@@ -1,9 +1,9 @@
 ﻿import fs from "fs/promises";
 import path from "path";
-import yaml from "js-yaml";
+import * as yaml from "js-yaml";
 import { CanonicalTopology } from "./schemas";
 
-// In production, the process runs from \ui/dist\ or \ui/\.
+// In production, the process runs from `ui/dist` or \ui/\.
 // We can find the repo root by going up from process.cwd() or similar.
 // Actually, let's use process.cwd() assuming we run from \ui/\.
 const UI_DIR = process.cwd(); 
@@ -27,7 +27,7 @@ const WHITELISTED_FILES = [
 
 export async function readFrontendDataFile(filename: string): Promise<string | null> {
   if (!WHITELISTED_FILES.includes(filename)) {
-    throw new Error(\File \ is not whitelisted for frontend access.\);
+    throw new Error(`File ${filename} is not whitelisted for frontend access.`);
   }
 
   // Prevent path traversal
