@@ -7,6 +7,7 @@ import { TopologyDashboard } from '../components/TopologyDashboard';
 import { SimulatorTab } from '../components/SimulatorTab';
 import { BusinessImpactTab } from '../components/BusinessImpactTab';
 import { AccountModal } from '../components/AccountModal';
+import { Laptop1StatusIndicator } from '../components/Laptop1StatusIndicator';
 import { initialMessages, initialChatHistory } from '../data/mockData';
 import { ChatMessage } from '../types';
 import { toast } from 'sonner';
@@ -102,6 +103,7 @@ export default function Home() {
               <span className="mono-label text-[#FFFFFF] truncate">Live control plane / {viewMode === 'chat' ? 'incident analysis' : viewMode.replace('-', ' ')}</span>
             </div>
             <div className="hidden sm:flex items-center gap-4 text-[10px] font-mono text-[#FFFFFF]/80">
+              <Laptop1StatusIndicator />
               <span>REGION <strong className="text-[#00E5FF]">US-E1</strong></span>
               <span>SLO <strong className="text-[#00E5FF]">99.82%</strong></span>
               <span>TRACE <strong className="text-[#00E5FF]">42MS</strong></span>

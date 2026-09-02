@@ -8,42 +8,44 @@ export const Laptop1StatusIndicator: React.FC = () => {
   useEffect(() => {
     let mounted = true;
 
+    let timeoutId: NodeJS.Timeout;
+
     const checkHealth = async () => {
       try {
         const response = await fetch('/api/laptop1/health');
         if (!response.ok) {
           if (mounted) setStatus('Unavailable');
-          return;
-        }
-
-        const data = await response.json();
-        
-        if (!data.available) {
-          if (mounted) setStatus('Unavailable');
-          return;
-        }
-
-        const freshness = data.frontendData?.freshness;
-        if (freshness === 'fresh') {
-          if (mounted) setStatus('Connected');
-        } else if (freshness === 'delayed') {
-          if (mounted) setStatus('Delayed');
-        } else if (freshness === 'stale') {
-          if (mounted) setStatus('Stale');
         } else {
-          if (mounted) setStatus('Unavailable');
+          const data = await response.json();
+          if (!data.available) {
+            if (mounted) setStatus('Unavailable');
+          } else {
+            const freshness = data.frontendData?.freshness;
+            if (freshness === 'fresh') {
+              if (mounted) setStatus('Connected');
+            } else if (freshness === 'delayed') {
+              if (mounted) setStatus('Delayed');
+            } else if (freshness === 'stale') {
+              if (mounted) setStatus('Stale');
+            } else {
+              if (mounted) setStatus('Unavailable');
+            }
+          }
         }
       } catch (error) {
         if (mounted) setStatus('Unavailable');
       }
+
+      if (mounted) {
+        timeoutId = setTimeout(checkHealth, 5000);
+      }
     };
 
     checkHealth();
-    const interval = setInterval(checkHealth, 5000); // Check every 5 seconds
 
     return () => {
       mounted = false;
-      clearInterval(interval);
+      clearTimeout(timeoutId);
     };
   }, []);
 
