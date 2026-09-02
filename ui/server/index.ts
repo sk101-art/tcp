@@ -1,17 +1,18 @@
-import express from "express";
+﻿import express from "express";
 import { createServer } from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-import laptop1Adapter from "./adapters/laptop1/index.js";
+import laptop1Adapter, { domainRouter } from "./adapters/laptop1/index.js";
 
 async function startServer() {
   const app = express();
   const server = createServer(app);
 
   app.use("/api/laptop1", laptop1Adapter);
+  app.use("/api", domainRouter);
 
   // Serve static files from dist/public in production
   const staticPath =
@@ -29,7 +30,7 @@ async function startServer() {
   const port = process.env.PORT || 3000;
 
   server.listen(port, () => {
-    console.log(`Server running on http://localhost:${port}/`);
+    console.log(\Server running on http://localhost:\/\);
   });
 }
 
