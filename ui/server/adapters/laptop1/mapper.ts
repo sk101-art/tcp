@@ -25,6 +25,11 @@ export interface UiHealthResponse {
     ready: boolean | null;
     phase2Ready: boolean | null;
   };
+  stream?: {
+    available: boolean;
+    clientCount: number;
+    gatewayInstanceId: string;
+  };
   meta: {
     servedAt: string;
   };

@@ -33,13 +33,18 @@ import {
   parseWindowQuery,
   parseMetricQuery,
 } from "./validation";
+import { globalEventHub } from "./events";
 
 export const laptop1Router = Router();
 export const domainRouter = Router();
 
 // ==========================================
-// LAPTOP 1 PRODUCER & PIPELINE ENDPOINTS
+// LAPTOP 1 PRODUCER, PIPELINE & SSE ENDPOINTS
 // ==========================================
+
+laptop1Router.get("/events", (req, res) => {
+  globalEventHub.handleSseConnection(req, res);
+});
 
 laptop1Router.get("/health", async (req, res) => {
   try {
@@ -47,7 +52,14 @@ laptop1Router.get("/health", async (req, res) => {
     const statusData = statusRaw ? parseLaptop1Status(statusRaw) : null;
     const integrationHealth = await fetchIntegrationHealth();
     const uiHealth = mapHealthResponse(statusData, integrationHealth);
-    res.json(uiHealth);
+    res.json({
+      ...uiHealth,
+      stream: {
+        available: globalEventHub.isInitialized,
+        clientCount: globalEventHub.subscriberCount,
+        gatewayInstanceId: globalEventHub.gatewayInstanceId,
+      },
+    });
   } catch (error) {
     console.error("[laptop1-adapter] Error in /health:", error);
     res.status(500).json({ error: "Internal Server Error" });

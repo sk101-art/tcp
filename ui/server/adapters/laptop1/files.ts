@@ -31,10 +31,10 @@ function findRepoRoot(): string {
   return parentCwd;
 }
 
-const REPO_ROOT = findRepoRoot();
-const FRONTEND_DATA_DIR = path.join(REPO_ROOT, "laptop1", "frontend_data");
-const LAPTOP1_DIR = path.join(REPO_ROOT, "laptop1");
-const STATUS_BAR_DIR = path.join(REPO_ROOT, "runtime", "status_bar");
+export const REPO_ROOT = findRepoRoot();
+export const FRONTEND_DATA_DIR = path.join(REPO_ROOT, "laptop1", "frontend_data");
+export const LAPTOP1_DIR = path.join(REPO_ROOT, "laptop1");
+export const STATUS_BAR_DIR = path.join(REPO_ROOT, "runtime", "status_bar");
 
 const WHITELISTED_FILES = [
   "status.json",
