@@ -1,9 +1,9 @@
 # UI Gateway REST API Documentation
 
-**Version:** 2.1.0\
+**Version:** 2.2.0\
 **Base URL:** `/api`\
 **Target Environment:** Laptop 1 → UI Gateway Boundary  
-**Status:** COMPLETE (Phase 2.1 Hardened)
+**Status:** COMPLETE (Phase 2.2 Corrected)
 
 ---
 
@@ -11,9 +11,16 @@
 
 1. **Read & Normalization Boundary:** The UI Gateway serves strictly as a read, normalization, and projection layer isolating the browser from backend filesystem and process dependencies.
 2. **No Hallucinated / Mock Data:** When underlying data sources are offline, delayed, or degraded, the Gateway returns structured unavailable/stale status payloads rather than fallback mock data.
-3. **Graceful Subsystem Degradation:** Individual endpoint failures or partial pipeline degradation do not cause application-wide 500 crashes.
-4. **Strict Query Parameter Validation:** All numeric query parameters (`limit`, `offset`, `cursor`) and enum filters (`window`, `metric`) are strictly validated. Non-numeric or out-of-bound values trigger immediate structured HTTP 400 errors instead of propagating `NaN` or unconstrained queries.
-5. **Security & Whitelisting:** Strict path whitelisting prevents directory traversal. No raw backend Windows filesystem paths or secrets are exposed.
+3. **Explicit Missing Telemetry Semantics:**
+   - `null`: Represents unobserved, uncollected, or unavailable data from the producer.
+   - `0`: Represents an explicitly measured zero value (e.g. 0% CPU, 0 bytes RX). Zero is never used as a default placeholder.
+4. **Health Classification Thresholds:**
+   - `healthy`: Container is running, passing health check, and `health_score >= 90`.
+   - `degraded`: Container is running and `50 <= health_score < 90` (or failing health check with score $\ge 50$).
+   - `unhealthy`: Container has `health_score < 50` OR is stopped/paused/non-running.
+5. **Partial Availability Preservation:** The gateway health status (`GET /api/laptop1/health`) reflects overall gateway availability if at least one authoritative Laptop 1 source is available. Stale frontend projections maintain `frontendData.available = true` with `freshness = "stale"`.
+6. **Strict Query Parameter Validation:** All numeric query parameters (`limit`, `offset`, `cursor`) and enum filters (`window`, `metric`) are strictly validated. Non-numeric or out-of-bound values trigger immediate structured HTTP 400 errors instead of propagating `NaN` or unconstrained queries.
+7. **Security & Whitelisting:** Strict path whitelisting prevents directory traversal. No raw backend Windows filesystem paths or secrets are exposed.
 
 ---
 
@@ -84,8 +91,8 @@ Triggered when requesting a resource (service, incident, evidence) with an unrec
   2. Fallback: `runtime/status_bar/pipeline/current.json`
 * **Parameters:** None
 * **Payload Bounds:** $\approx 640\text{ B}$
-* **Readiness Value Semantics:**
-  - `true`: Explicitly verified by subsystem readiness check.
+* **Readiness & Liveness Value Semantics:**
+  - `true`: Explicitly verified by subsystem check.
   - `false`: Explicitly verified failure.
   - `null`: Unavailable / not observed / unproven by the active data source.
 * **Response Contract (Live Integration API):**
@@ -121,11 +128,11 @@ Triggered when requesting a resource (service, incident, evidence) with an unrec
   }
   ```
 * **Response Contract (Status Bar Projection Fallback):**
-  *(When integration API is unavailable, unproven subsystem fields return `null` instead of fabricated booleans)*
+  *(When integration API is offline, `alive` and unproven subsystem fields return `null`)*
   ```json
   {
     "available": true,
-    "alive": true,
+    "alive": null,
     "ready": true,
     "phase2Ready": null,
     "lastRunId": "run_1cc8c50fedac4ccda230da286fdd0778",
@@ -237,6 +244,7 @@ Triggered when requesting a resource (service, incident, evidence) with an unrec
     "freshness": "fresh"
   }
   ```
+* **Missing Telemetry Behavior:** If raw telemetry container is unavailable, `networkRx`, `networkTx`, `startedAt`, and `exitCode` are returned as `null` (not default 0).
 * **Errors:** `404 Not Found` if the service name does not match any known container.
 
 ---
@@ -257,9 +265,19 @@ Triggered when requesting a resource (service, incident, evidence) with an unrec
         "type": "edge-routing-and-rate-limiting",
         "status": "healthy",
         "healthScore": 100.0,
-        "cpu": "0.19%",
-        "mem": "69.54%",
+        "cpu": 0.19,
+        "mem": 69.54,
         "anomalyScore": 0.0
+      },
+      {
+        "id": "unobserved-service",
+        "name": "unobserved-service",
+        "type": "microservice",
+        "status": "unknown",
+        "healthScore": null,
+        "cpu": null,
+        "mem": null,
+        "anomalyScore": null
       }
     ],
     "edges": [
@@ -284,7 +302,7 @@ Triggered when requesting a resource (service, incident, evidence) with an unrec
 * **Parameters:**
   - `limit` (Query, optional, default: 100, min: 1, max: 1000). Values > 1000 are clamped to 1000. Non-positive or non-integer values return HTTP 400.
   - `service` (Query, optional) — filter by container name
-  - `window` (Query, optional) — supported values: `1m`, `5m`, `15m`, `30m`, `1h`. Invalid values return HTTP 400.
+  - `window` (Query, optional) — supported values: `1m`, `5m`, `15m`, `30m`, `1h`. Uses newest timestamp in dataset as reference. Invalid values return HTTP 400.
   - `metric` (Query, optional) — supported values: `cpu`, `memory`, `networkRx`, `networkTx`. Invalid values return HTTP 400.
 * **Payload Bounds:** $\approx 6\text{ KB}$ for 50 points; capped at 1000 points max.
 * **Response Contract (All metrics):**

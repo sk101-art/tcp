@@ -21,7 +21,7 @@ export interface UiHealthResponse {
   };
   pipeline: {
     available: boolean;
-    alive: boolean;
+    alive: boolean | null;
     ready: boolean | null;
     phase2Ready: boolean | null;
   };
@@ -42,13 +42,16 @@ export function mapHealthResponse(
     ? calculateFreshness(generatedAt, "operational")
     : "stale";
 
-  const pipelineAvailable = integrationData ? integrationData.alive : false;
-  const alive = integrationData ? integrationData.alive : false;
-  const ready = integrationData ? integrationData.ready : false;
-  const phase2Ready = integrationData ? integrationData.phase2Ready : false;
+  const pipelineAvailable =
+    integrationData !== null && integrationData.alive !== false;
+  const alive = integrationData ? integrationData.alive : null;
+  const ready = integrationData ? integrationData.ready : null;
+  const phase2Ready = integrationData ? integrationData.phase2Ready : null;
 
+  // Overall available means the gateway has at least one authoritative Laptop 1 source available
   const overallAvailable =
-    frontendDataAvailable && freshness !== "stale" && alive && ready;
+    frontendDataAvailable ||
+    (integrationData !== null && integrationData.alive === true);
 
   return {
     available: overallAvailable,
@@ -71,7 +74,7 @@ export function mapHealthResponse(
 
 export interface UiPipelineResponse {
   available: boolean;
-  alive: boolean;
+  alive: boolean | null;
   ready: boolean | null;
   phase2Ready: boolean | null;
   lastRunId: string | null;
@@ -135,33 +138,34 @@ export function mapPipelineResponse(
   }
 
   // Fallback to runtime/status_bar/pipeline/current.json if available
-  // FIX 1: Expose only what status projection genuinely proves. Use null for unsupported readiness fields.
+  // FIX 1 & 3: Status projection cannot prove process liveness or subsystem readiness.
+  // alive = null, phase2Ready = null, unsupported readiness = null.
   if (statusBarData) {
     const generatedAt = statusBarData.observed_at || null;
     const freshness = calculateFreshness(generatedAt, "operational");
     const isServiceReady =
-      statusBarData.service_ready === true
-        ? true
-        : statusBarData.service_ready === false
-          ? false
-          : null;
+      typeof statusBarData.service_ready === "boolean"
+        ? statusBarData.service_ready
+        : null;
 
     return {
       available: true,
-      alive:
-        statusBarData.state === "RUNNING" ||
-        statusBarData.state === "SUCCEEDED",
+      alive: null, // Projection cannot prove currently running process
       ready: isServiceReady,
-      phase2Ready: null, // Status bar projection cannot prove Phase 2 subsystem isolation
+      phase2Ready: null, // Cannot prove Phase 2 subsystem isolation
       lastRunId: statusBarData.run_id || null,
       lastRunStatus: statusBarData.state || null,
       lastRunFinishedAt:
         statusBarData.state === "SUCCEEDED" ? generatedAt : null,
-      runStatusCounts: statusBarData.state ? { [statusBarData.state]: 1 } : {},
+      runStatusCounts: statusBarData.state
+        ? { [statusBarData.state]: 1 }
+        : {},
       queueDepth: 0,
       readiness: {
         status:
-          isServiceReady === true ? "ready" : statusBarData.state || "unknown",
+          isServiceReady === true
+            ? "ready"
+            : statusBarData.state || "unknown",
         contractsValid: null,
         phase2FrozenFilesValid: null,
         databaseReady: null,
@@ -220,7 +224,11 @@ export function mapSystemSummary(data: Laptop1Status | null) {
     const isHealthyCheck = s.health_check === "healthy";
     const score = s.health_score;
 
-    if (isRunning && isHealthyCheck && score >= 80) {
+    // Preserved gateway classification:
+    // healthy: isRunning && isHealthyCheck && score >= 90
+    // degraded: isRunning && score >= 50 (< 90 or failing health check)
+    // unhealthy: score < 50 OR !isRunning
+    if (isRunning && isHealthyCheck && score >= 90) {
       healthy++;
     } else if (isRunning && score >= 50) {
       degraded++;
@@ -266,7 +274,7 @@ export function mapInfrastructure(statusData: Laptop1Status | null) {
     const score = s.health_score;
 
     let healthState = "unhealthy";
-    if (isRunning && isHealthyCheck && score >= 80) {
+    if (isRunning && isHealthyCheck && score >= 90) {
       healthState = "healthy";
     } else if (isRunning && score >= 50) {
       healthState = "degraded";
@@ -325,7 +333,7 @@ export function mapInfrastructureDetail(
   const score = service.health_score;
 
   let healthState = "unhealthy";
-  if (isRunning && isHealthyCheck && score >= 80) {
+  if (isRunning && isHealthyCheck && score >= 90) {
     healthState = "healthy";
   } else if (isRunning && score >= 50) {
     healthState = "degraded";
@@ -350,10 +358,19 @@ export function mapInfrastructureDetail(
     cpuPercent: service.cpu_percent,
     memoryPercent: service.memory_percent,
     anomalyScore: service.anomaly_score,
-    networkRx: rawContainer?.network_rx_rate ?? 0,
-    networkTx: rawContainer?.network_tx_rate ?? 0,
+    networkRx:
+      typeof rawContainer?.network_rx_rate === "number"
+        ? rawContainer.network_rx_rate
+        : null,
+    networkTx:
+      typeof rawContainer?.network_tx_rate === "number"
+        ? rawContainer.network_tx_rate
+        : null,
     startedAt: rawContainer?.started_at ?? null,
-    exitCode: rawContainer?.exit_code ?? 0,
+    exitCode:
+      typeof rawContainer?.exit_code === "number"
+        ? rawContainer.exit_code
+        : null,
     dependencyStates: normDeps,
     lastUpdated: status.timestamp,
     freshness,
@@ -383,27 +400,39 @@ export function mapTopology(
     const liveStatus = liveMap.get(normalizedName);
 
     let status = "unknown";
-    let healthScore = 0;
-    let cpu = "0%";
-    let mem = "0%";
-    let anomalyScore = 0;
+    let healthScore: number | null = null;
+    let cpu: number | null = null;
+    let mem: number | null = null;
+    let anomalyScore: number | null = null;
 
     if (liveStatus) {
       const isRunning = liveStatus.docker_status === "running";
       const isHealthyCheck = liveStatus.health_check === "healthy";
-      healthScore = liveStatus.health_score;
+      healthScore =
+        typeof liveStatus.health_score === "number"
+          ? liveStatus.health_score
+          : null;
 
-      if (isRunning && isHealthyCheck && healthScore >= 80) {
+      if (isRunning && isHealthyCheck && (healthScore ?? 0) >= 90) {
         status = "healthy";
-      } else if (isRunning && healthScore >= 50) {
+      } else if (isRunning && (healthScore ?? 0) >= 50) {
         status = "degraded";
       } else {
         status = "unhealthy";
       }
 
-      cpu = `${liveStatus.cpu_percent}%`;
-      mem = `${liveStatus.memory_percent}%`;
-      anomalyScore = liveStatus.anomaly_score;
+      cpu =
+        typeof liveStatus.cpu_percent === "number"
+          ? liveStatus.cpu_percent
+          : null;
+      mem =
+        typeof liveStatus.memory_percent === "number"
+          ? liveStatus.memory_percent
+          : null;
+      anomalyScore =
+        typeof liveStatus.anomaly_score === "number"
+          ? liveStatus.anomaly_score
+          : null;
     }
 
     let role = "microservice";
@@ -493,7 +522,7 @@ export function mapTimeSeries(
     );
   }
 
-  // 2. Window Filter (using actual point timestamps)
+  // 2. Window Filter (using dataset newest timestamp as reference)
   if (filters.window && WINDOW_DURATIONS[filters.window]) {
     const windowDurationMs = WINDOW_DURATIONS[filters.window];
     let maxTs = 0;
@@ -616,7 +645,9 @@ export function mapIncidentList(
     const sinceTime = new Date(query.since).getTime();
     if (!isNaN(sinceTime)) {
       filtered = filtered.filter(i => {
-        const itemTime = new Date(i.latest_ts || i.earliest_ts || "").getTime();
+        const itemTime = new Date(
+          i.latest_ts || i.earliest_ts || ""
+        ).getTime();
         return !isNaN(itemTime) && itemTime >= sinceTime;
       });
     }
