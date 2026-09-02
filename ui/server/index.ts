@@ -5,10 +5,13 @@ import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+import laptop1Adapter from "./adapters/laptop1/index.js";
 
 async function startServer() {
   const app = express();
   const server = createServer(app);
+
+  app.use("/api/laptop1", laptop1Adapter);
 
   // Serve static files from dist/public in production
   const staticPath =
