@@ -72,17 +72,22 @@ export class EventRingBuffer {
     this.buffer.push(event);
   }
 
-  public getSince(lastSequence: number): Laptop1Event[] | null {
+  public getSince(
+    lastSequence: number,
+    currentSequence: number = this.buffer.length > 0
+      ? this.buffer[this.buffer.length - 1].sequence
+      : 0
+  ): Laptop1Event[] | null {
+    if (lastSequence > currentSequence) {
+      return null;
+    }
+    if (lastSequence === currentSequence) {
+      return [];
+    }
     if (this.buffer.length === 0) {
       return lastSequence === 0 ? [] : null;
     }
     const oldest = this.buffer[0].sequence;
-    const newest = this.buffer[this.buffer.length - 1].sequence;
-
-    if (lastSequence >= newest) {
-      return [];
-    }
-    // If lastSequence is older than our oldest retained sequence - 1, we cannot replay completely
     if (lastSequence < oldest - 1) {
       return null;
     }
@@ -301,39 +306,63 @@ export class Laptop1EventHub {
     let replayApplied = false;
     let resyncRequired = false;
 
-    if (rawLastEventId) {
+    if (rawLastEventId !== undefined && rawLastEventId !== "") {
       const parts = rawLastEventId.split(":");
-      const clientInstanceId = parts[0];
-      const clientSeq = parseInt(parts[1], 10);
+      const isValidFormat =
+        parts.length === 2 &&
+        parts[0].length > 0 &&
+        /^\d+$/.test(parts[1]);
 
-      if (
-        clientInstanceId === this.gatewayInstanceId &&
-        !isNaN(clientSeq)
-      ) {
-        const missedEvents = this.ringBuffer.getSince(clientSeq);
-        if (missedEvents !== null) {
-          for (const ev of missedEvents) {
-            const frame = `id: ${ev.eventId}\nevent: ${ev.eventType}\ndata: ${JSON.stringify(ev)}\n\n`;
-            res.write(frame);
-          }
-          replayApplied = true;
-        } else {
-          // Evicted from ring buffer
-          resyncRequired = true;
-          this.sendControlEvent(res, "stream.resync_required", {
-            gatewayInstanceId: this.gatewayInstanceId,
-            requestedLastEventId: rawLastEventId,
-            reason: "event_evicted_from_buffer",
-          });
-        }
-      } else {
-        // Instance ID mismatch (e.g. gateway restarted)
+      if (!isValidFormat) {
         resyncRequired = true;
         this.sendControlEvent(res, "stream.resync_required", {
           gatewayInstanceId: this.gatewayInstanceId,
           requestedLastEventId: rawLastEventId,
-          reason: "gateway_instance_mismatch",
+          reason: "invalid_last_event_id",
         });
+      } else {
+        const clientInstanceId = parts[0];
+        const clientSeq = parseInt(parts[1], 10);
+
+        if (clientInstanceId !== this.gatewayInstanceId) {
+          resyncRequired = true;
+          this.sendControlEvent(res, "stream.resync_required", {
+            gatewayInstanceId: this.gatewayInstanceId,
+            requestedLastEventId: rawLastEventId,
+            reason: "gateway_instance_mismatch",
+          });
+        } else if (clientSeq > this.sequence) {
+          resyncRequired = true;
+          this.sendControlEvent(res, "stream.resync_required", {
+            gatewayInstanceId: this.gatewayInstanceId,
+            requestedLastEventId: rawLastEventId,
+            reason: "sequence_ahead_of_gateway",
+          });
+        } else if (clientSeq === this.sequence) {
+          // Exact current sequence -> in sync, 0 missed events
+          replayApplied = true;
+        } else {
+          // clientSeq < this.sequence -> replay missing from ring buffer
+          const missedEvents = this.ringBuffer.getSince(
+            clientSeq,
+            this.sequence
+          );
+          if (missedEvents !== null) {
+            for (const ev of missedEvents) {
+              const frame = `id: ${ev.eventId}\nevent: ${ev.eventType}\ndata: ${JSON.stringify(ev)}\n\n`;
+              res.write(frame);
+            }
+            replayApplied = true;
+          } else {
+            // Evicted from ring buffer
+            resyncRequired = true;
+            this.sendControlEvent(res, "stream.resync_required", {
+              gatewayInstanceId: this.gatewayInstanceId,
+              requestedLastEventId: rawLastEventId,
+              reason: "event_evicted_from_buffer",
+            });
+          }
+        }
       }
     }
 

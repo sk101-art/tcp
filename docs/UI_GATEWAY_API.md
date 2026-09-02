@@ -96,10 +96,24 @@ interface Laptop1Event<T = any> {
 | `incident.created` | New canonical incident observed | Normalized incident item |
 | `incident.updated` | Existing incident severity/count/evidence updated | Normalized incident item |
 
-### Reconnect & Replay Semantics
-1. On browser reconnect with `Last-Event-ID: gw-XXXX:N`:
-   - If `gw-XXXX` matches current gateway instance and `N` is within the 512-event ring buffer: all missed events `> N` are replayed in exact sequence, followed by `stream.ready` with `replayApplied: true`.
-   - If `gw-XXXX` does not match (gateway restarted) OR `N` was evicted from the ring buffer: the gateway sends `stream.resync_required`, prompting the UI to refetch `GET /api/system/snapshot`.
+### Reconnect & Replay Semantics (Last-Event-ID)
+When a browser reconnects with HTTP header `Last-Event-ID: <gatewayInstanceId>:<sequence>` (or query parameter `lastEventId`), the gateway strictly evaluates the request:
+
+1. **Format Validation:**
+   - Must match `<gateway-instance-id>:<non-negative integer sequence>` exactly (e.g. `gw-c35c9992:42`).
+   - If malformed (e.g. missing colon, non-numeric sequence, negative integer, extra colons), the gateway sends `stream.resync_required` with `reason: "invalid_last_event_id"`.
+2. **Gateway Instance Verification:**
+   - If the instance ID does not match the active gateway process (e.g. gateway restarted or switched instances), the gateway sends `stream.resync_required` with `reason: "gateway_instance_mismatch"`.
+3. **Future Sequence Check:**
+   - If `sequence > currentSequence` of the gateway instance, the gateway rejects the invalid replay point with `stream.resync_required` and `reason: "sequence_ahead_of_gateway"`.
+4. **Exact Synchronization:**
+   - If `sequence === currentSequence`, the client is fully up to date; zero events are replayed, and `stream.ready` is emitted with `replayApplied: true, resyncRequired: false`.
+5. **Missed Event Replay:**
+   - If `sequence < currentSequence` and the sequence is retained within the 512-event ring buffer, all missed events (`sequence > requestedSequence`) are replayed in exact chronological order, followed by `stream.ready` with `replayApplied: true`.
+6. **Ring Buffer Eviction:**
+   - If `sequence < oldestRetainedSequence - 1`, the requested event has been evicted from memory; the gateway emits `stream.resync_required` with `reason: "event_evicted_from_buffer"`.
+
+In all resync scenarios, the client receives `stream.ready` with `resyncRequired: true, replayApplied: false`, instructing the frontend to re-fetch `/api/system/snapshot`.
 
 ### Recommended Frontend Bootstrap Pattern
 ```text

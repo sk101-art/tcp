@@ -133,7 +133,33 @@ describe("Laptop 1 Event Hub & SSE Test Suite (Phase 3)", () => {
       expect(hub.subscriberCount).toBe(1);
     });
 
-    it("should replay missed events on reconnect with valid Last-Event-ID", () => {
+    it("should handle exact newest sequence with zero replay, no resync required, and replayApplied=true", () => {
+      hub.isInitialized = true;
+      hub.emitEvent("system.summary.updated", { step: 1 });
+      hub.emitEvent("system.summary.updated", { step: 2 });
+      hub.emitEvent("system.summary.updated", { step: 3 });
+
+      const { res, written } = createMockResponse();
+      const mockReq = {
+        headers: { "last-event-id": "gw-test-1234:3" },
+        query: {},
+        on: vi.fn(),
+      } as unknown as Request;
+
+      hub.handleSseConnection(mockReq, res as Response);
+
+      const replayedFrames = written.filter(w => w.startsWith("id: gw-test-1234:"));
+      expect(replayedFrames.length).toBe(0); // 0 replayed
+
+      const resyncFrame = written.find(w => w.includes("stream.resync_required"));
+      expect(resyncFrame).toBeUndefined();
+
+      const readyFrame = written.find(w => w.includes("stream.ready"));
+      expect(readyFrame).toContain('"replayApplied":true');
+      expect(readyFrame).toContain('"resyncRequired":false');
+    });
+
+    it("should replay missed events in order on reconnect with older retained sequence", () => {
       hub.isInitialized = true;
       hub.emitEvent("system.summary.updated", { step: 1 });
       hub.emitEvent("system.summary.updated", { step: 2 });
@@ -148,7 +174,6 @@ describe("Laptop 1 Event Hub & SSE Test Suite (Phase 3)", () => {
 
       hub.handleSseConnection(mockReq, res as Response);
 
-      // Should have replayed event 2 and event 3, then sent stream.ready with replayApplied: true
       const replayedFrames = written.filter(w => w.startsWith("id: gw-test-1234:"));
       expect(replayedFrames.length).toBe(2);
       expect(replayedFrames[0]).toContain("id: gw-test-1234:2");
@@ -182,7 +207,6 @@ describe("Laptop 1 Event Hub & SSE Test Suite (Phase 3)", () => {
 
     it("should send stream.resync_required when Last-Event-ID was evicted from ring buffer", () => {
       hub.isInitialized = true;
-      // Emit 15 events to overflow 10-item buffer
       for (let i = 1; i <= 15; i++) {
         hub.emitEvent("system.summary.updated", { step: i });
       }
@@ -199,6 +223,97 @@ describe("Laptop 1 Event Hub & SSE Test Suite (Phase 3)", () => {
       const resyncFrame = written.find(w => w.includes("stream.resync_required"));
       expect(resyncFrame).toBeDefined();
       expect(resyncFrame).toContain('"reason":"event_evicted_from_buffer"');
+
+      const readyFrame = written.find(w => w.includes("stream.ready"));
+      expect(readyFrame).toContain('"replayApplied":false');
+      expect(readyFrame).toContain('"resyncRequired":true');
+    });
+
+    it("should send stream.resync_required with sequence_ahead_of_gateway for future sequence IDs", () => {
+      hub.isInitialized = true;
+      hub.emitEvent("system.summary.updated", { step: 1 });
+      hub.emitEvent("system.summary.updated", { step: 2 });
+
+      const { res, written } = createMockResponse();
+      const mockReq = {
+        headers: { "last-event-id": "gw-test-1234:999" }, // Future sequence > 2
+        query: {},
+        on: vi.fn(),
+      } as unknown as Request;
+
+      hub.handleSseConnection(mockReq, res as Response);
+
+      const resyncFrame = written.find(w => w.includes("stream.resync_required"));
+      expect(resyncFrame).toBeDefined();
+      expect(resyncFrame).toContain('"reason":"sequence_ahead_of_gateway"');
+
+      const readyFrame = written.find(w => w.includes("stream.ready"));
+      expect(readyFrame).toContain('"replayApplied":false');
+      expect(readyFrame).toContain('"resyncRequired":true');
+    });
+
+    it("should send stream.resync_required with invalid_last_event_id for malformed ID without colon", () => {
+      hub.isInitialized = true;
+      const { res, written } = createMockResponse();
+      const mockReq = {
+        headers: { "last-event-id": "abc" },
+        query: {},
+        on: vi.fn(),
+      } as unknown as Request;
+
+      hub.handleSseConnection(mockReq, res as Response);
+
+      const resyncFrame = written.find(w => w.includes("stream.resync_required"));
+      expect(resyncFrame).toBeDefined();
+      expect(resyncFrame).toContain('"reason":"invalid_last_event_id"');
+    });
+
+    it("should send stream.resync_required with invalid_last_event_id for nonnumeric sequence", () => {
+      hub.isInitialized = true;
+      const { res, written } = createMockResponse();
+      const mockReq = {
+        headers: { "last-event-id": "gw-test-1234:abc" },
+        query: {},
+        on: vi.fn(),
+      } as unknown as Request;
+
+      hub.handleSseConnection(mockReq, res as Response);
+
+      const resyncFrame = written.find(w => w.includes("stream.resync_required"));
+      expect(resyncFrame).toBeDefined();
+      expect(resyncFrame).toContain('"reason":"invalid_last_event_id"');
+    });
+
+    it("should send stream.resync_required with invalid_last_event_id for negative sequence", () => {
+      hub.isInitialized = true;
+      const { res, written } = createMockResponse();
+      const mockReq = {
+        headers: { "last-event-id": "gw-test-1234:-5" },
+        query: {},
+        on: vi.fn(),
+      } as unknown as Request;
+
+      hub.handleSseConnection(mockReq, res as Response);
+
+      const resyncFrame = written.find(w => w.includes("stream.resync_required"));
+      expect(resyncFrame).toBeDefined();
+      expect(resyncFrame).toContain('"reason":"invalid_last_event_id"');
+    });
+
+    it("should send stream.resync_required with invalid_last_event_id for extra-colon malformed ID", () => {
+      hub.isInitialized = true;
+      const { res, written } = createMockResponse();
+      const mockReq = {
+        headers: { "last-event-id": "gw-test-1234:1:extra" },
+        query: {},
+        on: vi.fn(),
+      } as unknown as Request;
+
+      hub.handleSseConnection(mockReq, res as Response);
+
+      const resyncFrame = written.find(w => w.includes("stream.resync_required"));
+      expect(resyncFrame).toBeDefined();
+      expect(resyncFrame).toContain('"reason":"invalid_last_event_id"');
     });
 
     it("should unregister client on close event (dead client cleanup)", () => {
