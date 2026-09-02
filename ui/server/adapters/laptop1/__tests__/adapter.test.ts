@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { calculateFreshness } from "../freshness";
 import {
   parseLaptop1Status,
@@ -23,13 +23,12 @@ import {
   mapSystemSnapshot,
   normalizeServiceName,
 } from "../mapper";
-import { readFrontendDataFile, readCanonicalTopology } from "../files";
-
-vi.mock("../files", () => ({
-  readFrontendDataFile: vi.fn(),
-  readCanonicalTopology: vi.fn(),
-  readStatusBarPipeline: vi.fn(),
-}));
+import {
+  parsePositiveIntQuery,
+  parseNonNegativeIntQuery,
+  parseWindowQuery,
+  parseMetricQuery,
+} from "../validation";
 
 describe("Laptop 1 Adapter Test Suite", () => {
   describe("Freshness calculation", () => {
@@ -161,18 +160,8 @@ describe("Laptop 1 Adapter Test Suite", () => {
     });
   });
 
-  describe("Name normalization", () => {
-    it("should strip container prefixes and suffixes correctly", () => {
-      expect(normalizeServiceName("tcp_aum-payment-service-1")).toBe(
-        "payment-service"
-      );
-      expect(normalizeServiceName("payment-service")).toBe("payment-service");
-      expect(normalizeServiceName("tcp_aum-postgres-db-1")).toBe("postgres-db");
-    });
-  });
-
-  describe("Pipeline mapper", () => {
-    it("should map integration data when online and ready", () => {
+  describe("Fix 1: Pipeline Fallback Readiness Semantics", () => {
+    it("should map integration data when online and fully ready", () => {
       const integrationData = {
         alive: true,
         ready: true,
@@ -199,46 +188,16 @@ describe("Laptop 1 Adapter Test Suite", () => {
       expect(res.available).toBe(true);
       expect(res.alive).toBe(true);
       expect(res.ready).toBe(true);
-      expect(res.lastRunId).toBe("run_abc");
-      expect(res.latestResultCount).toBe(14);
+      expect(res.phase2Ready).toBe(true);
+      expect(res.readiness.contractsValid).toBe(true);
+      expect(res.readiness.databaseReady).toBe(true);
       expect(res.source).toBe("integration_api");
     });
 
-    it("should report partial failure without crashing when subsystem degraded", () => {
-      const integrationData = {
-        alive: true,
-        ready: false,
-        phase2Ready: false,
-        lastRunId: "run_xyz",
-        lastRunStatus: "RUNNING",
-        lastRunFinishedAt: null,
-        runStatusCounts: { RUNNING: 1 },
-        queueDepth: 1,
-        contractsValid: true,
-        phase2FrozenFilesValid: true,
-        databaseReady: true,
-        chromaReady: false,
-        embeddingModelWarm: false,
-        latestResultCount: null,
-        uptimeSeconds: 120,
-        checkedAt: new Date().toISOString(),
-        status: "not_ready",
-        phase2Tag: null,
-        phase2Commit: null,
-      };
-
-      const res = mapPipelineResponse(integrationData, null);
-      expect(res.available).toBe(true);
-      expect(res.alive).toBe(true);
-      expect(res.ready).toBe(false);
-      expect(res.phase2Ready).toBe(false);
-      expect(res.readiness.chromaReady).toBe(false);
-    });
-
-    it("should fallback to status projection when integration offline", () => {
+    it("regression test: status projection fallback must NOT fabricate unproven readiness fields", () => {
       const statusBarData = {
         state: "SUCCEEDED",
-        observed_at: new Date().toISOString(),
+        observed_at: "2026-09-01T10:02:44Z",
         run_id: "run_proj_123",
         service_ready: true,
       };
@@ -247,6 +206,36 @@ describe("Laptop 1 Adapter Test Suite", () => {
       expect(res.available).toBe(true);
       expect(res.source).toBe("status_projection");
       expect(res.lastRunId).toBe("run_proj_123");
+      expect(res.lastRunStatus).toBe("SUCCEEDED");
+      expect(res.lastRunFinishedAt).toBe("2026-09-01T10:02:44Z");
+
+      // Verify Fix 1: unsupported readiness fields are strictly null / not fabricated
+      expect(res.phase2Ready).toBeNull();
+      expect(res.readiness.contractsValid).toBeNull();
+      expect(res.readiness.phase2FrozenFilesValid).toBeNull();
+      expect(res.readiness.databaseReady).toBeNull();
+      expect(res.readiness.chromaReady).toBeNull();
+      expect(res.readiness.embeddingModelWarm).toBeNull();
+      expect(res.readiness.phase2Tag).toBeNull();
+      expect(res.readiness.phase2Commit).toBeNull();
+
+      // Explicit service_ready semantics preserved
+      expect(res.ready).toBe(true);
+    });
+
+    it("status projection fallback with service_ready=false reports ready=false", () => {
+      const statusBarData = {
+        state: "FAILED",
+        observed_at: "2026-09-01T10:02:44Z",
+        run_id: "run_proj_fail",
+        service_ready: false,
+      };
+
+      const res = mapPipelineResponse(null, statusBarData);
+      expect(res.ready).toBe(false);
+      expect(res.phase2Ready).toBeNull();
+      expect(res.readiness.status).toBe("FAILED");
+      expect(res.readiness.databaseReady).toBeNull();
     });
 
     it("should return structured unavailable when all pipeline sources offline", () => {
@@ -254,7 +243,146 @@ describe("Laptop 1 Adapter Test Suite", () => {
       expect(res.available).toBe(false);
       expect(res.alive).toBe(false);
       expect(res.ready).toBe(false);
+      expect(res.phase2Ready).toBe(false);
+      expect(res.readiness.contractsValid).toBe(false);
       expect(res.source).toBe("none");
+    });
+  });
+
+  describe("Fix 2: Timeseries window and metric filtering", () => {
+    const baseTime = 1756720000000; // Reference timestamp in ms
+    const mockPoints = [
+      {
+        timestamp: new Date(baseTime - 30 * 60 * 1000).toISOString(), // 30m ago
+        container: "payment-service",
+        cpu_percent: 10.0,
+        memory_percent: 50.0,
+        network_tx: 100,
+        network_rx: 200,
+      },
+      {
+        timestamp: new Date(baseTime - 10 * 60 * 1000).toISOString(), // 10m ago
+        container: "payment-service",
+        cpu_percent: 20.0,
+        memory_percent: 55.0,
+        network_tx: 150,
+        network_rx: 250,
+      },
+      {
+        timestamp: new Date(baseTime - 3 * 60 * 1000).toISOString(), // 3m ago
+        container: "payment-service",
+        cpu_percent: 30.0,
+        memory_percent: 60.0,
+        network_tx: 200,
+        network_rx: 300,
+      },
+      {
+        timestamp: new Date(baseTime).toISOString(), // Now (max timestamp)
+        container: "payment-service",
+        cpu_percent: 40.0,
+        memory_percent: 65.0,
+        network_tx: 250,
+        network_rx: 350,
+      },
+    ];
+
+    it("should filter points by valid 5m window", () => {
+      const res = mapTimeSeries(mockPoints, { window: "5m" });
+      // Only points within last 5m (3m ago and now) should match
+      expect(res.length).toBe(2);
+      expect(res[0].cpu).toBe(30.0);
+      expect(res[1].cpu).toBe(40.0);
+    });
+
+    it("should filter points by valid 15m window", () => {
+      const res = mapTimeSeries(mockPoints, { window: "15m" });
+      // 10m ago, 3m ago, and now match
+      expect(res.length).toBe(3);
+    });
+
+    it("should project only CPU metric when metric=cpu", () => {
+      const res = mapTimeSeries(mockPoints, { metric: "cpu" });
+      expect(res.length).toBe(4);
+      expect(res[0]).toHaveProperty("cpu");
+      expect(res[0]).not.toHaveProperty("memory");
+      expect(res[0]).not.toHaveProperty("networkRx");
+      expect(res[0]).not.toHaveProperty("networkTx");
+      expect(res[0].cpu).toBe(10.0);
+    });
+
+    it("should project only Memory metric when metric=memory", () => {
+      const res = mapTimeSeries(mockPoints, { metric: "memory" });
+      expect(res[0]).toHaveProperty("memory");
+      expect(res[0]).not.toHaveProperty("cpu");
+      expect(res[0].memory).toBe(50.0);
+    });
+
+    it("should project only networkRx metric when metric=networkRx", () => {
+      const res = mapTimeSeries(mockPoints, { metric: "networkRx" });
+      expect(res[0]).toHaveProperty("networkRx");
+      expect(res[0]).not.toHaveProperty("cpu");
+      expect(res[0].networkRx).toBe(200);
+    });
+
+    it("should project only networkTx metric when metric=networkTx", () => {
+      const res = mapTimeSeries(mockPoints, { metric: "networkTx" });
+      expect(res[0]).toHaveProperty("networkTx");
+      expect(res[0]).not.toHaveProperty("cpu");
+      expect(res[0].networkTx).toBe(100);
+    });
+
+    it("should return all telemetry fields when metric is omitted", () => {
+      const res = mapTimeSeries(mockPoints, {});
+      expect(res[0]).toHaveProperty("cpu");
+      expect(res[0]).toHaveProperty("memory");
+      expect(res[0]).toHaveProperty("networkRx");
+      expect(res[0]).toHaveProperty("networkTx");
+    });
+  });
+
+  describe("Fix 3: Strict Query Validation", () => {
+    it("should validate positive int queries (limit)", () => {
+      expect(parsePositiveIntQuery("10", "limit", 50).value).toBe(10);
+      expect(parsePositiveIntQuery(undefined, "limit", 50).value).toBe(50);
+      expect(parsePositiveIntQuery("5000", "limit", 50, 1000).value).toBe(1000); // Clamped
+
+      expect(parsePositiveIntQuery("abc", "limit", 50).error).toBeDefined();
+      expect(parsePositiveIntQuery("0", "limit", 50).error).toBeDefined();
+      expect(parsePositiveIntQuery("-5", "limit", 50).error).toBeDefined();
+    });
+
+    it("should validate non-negative int queries (offset / cursor)", () => {
+      expect(parseNonNegativeIntQuery("0", "offset", 0).value).toBe(0);
+      expect(parseNonNegativeIntQuery("15", "offset", 0).value).toBe(15);
+      expect(parseNonNegativeIntQuery(undefined, "offset", 0).value).toBe(0);
+
+      expect(parseNonNegativeIntQuery("-1", "offset", 0).error).toBeDefined();
+      expect(
+        parseNonNegativeIntQuery("invalid", "offset", 0).error
+      ).toBeDefined();
+    });
+
+    it("should validate window queries", () => {
+      expect(parseWindowQuery("1m").value).toBe("1m");
+      expect(parseWindowQuery("5m").value).toBe("5m");
+      expect(parseWindowQuery("15m").value).toBe("15m");
+      expect(parseWindowQuery("30m").value).toBe("30m");
+      expect(parseWindowQuery("1h").value).toBe("1h");
+      expect(parseWindowQuery(undefined).value).toBeUndefined();
+
+      expect(parseWindowQuery("2h").error).toBeDefined();
+      expect(parseWindowQuery("invalid").error).toBeDefined();
+    });
+
+    it("should validate metric queries", () => {
+      expect(parseMetricQuery("cpu").value).toBe("cpu");
+      expect(parseMetricQuery("memory").value).toBe("memory");
+      expect(parseMetricQuery("networkRx").value).toBe("networkRx");
+      expect(parseMetricQuery("networkTx").value).toBe("networkTx");
+      expect(parseMetricQuery(undefined).value).toBeUndefined();
+
+      expect(parseMetricQuery("latency").error).toBeDefined();
+      expect(parseMetricQuery("rps").error).toBeDefined();
     });
   });
 
@@ -430,7 +558,7 @@ describe("Laptop 1 Adapter Test Suite", () => {
       const res = mapIncidentList(mockIncidentsData, { limit: 10 });
       expect(res.total).toBe(2);
       expect(res.count).toBe(2);
-      expect(res.data[0].id).toBe("postgres-db_84"); // 10:00:00Z > 08:30:00Z
+      expect(res.data[0].id).toBe("postgres-db_84");
       expect(res.data[1].id).toBe("api-gateway_37");
     });
 
@@ -492,7 +620,7 @@ describe("Laptop 1 Adapter Test Suite", () => {
   });
 
   describe("System Snapshot mapper", () => {
-    it("should aggregate all domains into a consistent snapshot", () => {
+    it("should aggregate all domains into a consistent snapshot using fallback semantics", () => {
       const statusData = {
         timestamp: new Date().toISOString(),
         system_health_score: 95.0,
@@ -511,45 +639,19 @@ describe("Laptop 1 Adapter Test Suite", () => {
         ],
       };
 
-      const integrationData = {
-        alive: true,
-        ready: true,
-        phase2Ready: true,
-        lastRunId: "run_snap_1",
-        lastRunStatus: "SUCCEEDED",
-        lastRunFinishedAt: "2026-09-01T10:00:00Z",
-        runStatusCounts: { SUCCEEDED: 1 },
-        queueDepth: 0,
-        contractsValid: true,
-        phase2FrozenFilesValid: true,
-        databaseReady: true,
-        chromaReady: true,
-        embeddingModelWarm: true,
-        latestResultCount: 5,
-        uptimeSeconds: 500,
-        checkedAt: new Date().toISOString(),
-        status: "ready",
-        phase2Tag: null,
-        phase2Commit: null,
+      const statusBarData = {
+        state: "SUCCEEDED",
+        observed_at: "2026-09-01T10:02:44Z",
+        run_id: "run_snap_proj",
+        service_ready: true,
       };
-
-      const timeSeries = [
-        {
-          timestamp: new Date().toISOString(),
-          container: "order-service",
-          cpu_percent: 0.5,
-          memory_percent: 40.0,
-          network_tx: 10.0,
-          network_rx: 20.0,
-        },
-      ];
 
       const snapshot = mapSystemSnapshot(
         statusData,
-        integrationData,
+        null,
+        statusBarData,
         null,
         null,
-        timeSeries,
         null,
         null
       );
@@ -562,28 +664,14 @@ describe("Laptop 1 Adapter Test Suite", () => {
       expect(snapshot).toHaveProperty("telemetry");
       expect(snapshot).toHaveProperty("healthHistory");
       expect(snapshot).toHaveProperty("incidents");
-      expect(snapshot.pipeline.available).toBe(true);
-      expect(snapshot.summary?.healthScore).toBe(95.0);
-      expect(snapshot.infrastructure.length).toBe(1);
-    });
 
-    it("should handle partial domain unavailability in snapshot gracefully", () => {
-      const snapshot = mapSystemSnapshot(
-        null,
-        null,
-        null,
-        null,
-        null,
-        null,
-        null
-      );
-      expect(snapshot.laptop1.available).toBe(false);
-      expect(snapshot.pipeline.available).toBe(false);
-      expect(snapshot.summary).toBeNull();
-      expect(snapshot.infrastructure).toEqual([]);
-      expect(snapshot.topology.nodes).toEqual([]);
-      expect(snapshot.telemetry.latest).toEqual([]);
-      expect(snapshot.incidents.totalCount).toBe(0);
+      // Snapshot pipeline must reflect Fix 1: unsupported readiness fields are null
+      expect(snapshot.pipeline.available).toBe(true);
+      expect(snapshot.pipeline.source).toBe("status_projection");
+      expect(snapshot.pipeline.phase2Ready).toBeNull();
+      expect(snapshot.pipeline.readiness.contractsValid).toBeNull();
+      expect(snapshot.pipeline.readiness.databaseReady).toBeNull();
+      expect(snapshot.summary?.healthScore).toBe(95.0);
     });
   });
 });

@@ -27,6 +27,12 @@ import {
   mapIncidentEvidence,
   mapSystemSnapshot,
 } from "./mapper";
+import {
+  parsePositiveIntQuery,
+  parseNonNegativeIntQuery,
+  parseWindowQuery,
+  parseMetricQuery,
+} from "./validation";
 
 export const laptop1Router = Router();
 export const domainRouter = Router();
@@ -133,29 +139,66 @@ domainRouter.get("/topology", async (req, res) => {
 });
 
 domainRouter.get("/telemetry/timeseries", async (req, res) => {
+  // Strict query parameter validation
+  const limitParsed = parsePositiveIntQuery(
+    req.query.limit,
+    "limit",
+    100,
+    1000
+  );
+  if (limitParsed.error) {
+    res
+      .status(400)
+      .json({ error: limitParsed.error, code: "INVALID_QUERY_PARAM" });
+    return;
+  }
+
+  const windowParsed = parseWindowQuery(req.query.window);
+  if (windowParsed.error) {
+    res.status(400).json({ error: windowParsed.error, code: "INVALID_WINDOW" });
+    return;
+  }
+
+  const metricParsed = parseMetricQuery(req.query.metric);
+  if (metricParsed.error) {
+    res.status(400).json({ error: metricParsed.error, code: "INVALID_METRIC" });
+    return;
+  }
+
   try {
     const timeSeriesRaw = await readFrontendDataFile("time_series.json");
     const timeSeriesData = timeSeriesRaw
       ? parseTimeSeries(timeSeriesRaw)
       : null;
 
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
     const service = req.query.service as string | undefined;
-    const window = req.query.window as string | undefined;
-    const metric = req.query.metric as string | undefined;
 
-    res.json(mapTimeSeries(timeSeriesData, { limit, service, window, metric }));
+    res.json(
+      mapTimeSeries(timeSeriesData, {
+        limit: limitParsed.value,
+        service,
+        window: windowParsed.value,
+        metric: metricParsed.value,
+      })
+    );
   } catch (error) {
     res.status(500).json({ error: "Internal Server Error" });
   }
 });
 
 domainRouter.get("/telemetry/health-history", async (req, res) => {
+  const limitParsed = parsePositiveIntQuery(req.query.limit, "limit", 100, 200);
+  if (limitParsed.error) {
+    res
+      .status(400)
+      .json({ error: limitParsed.error, code: "INVALID_QUERY_PARAM" });
+    return;
+  }
+
   try {
     const analyticsRaw = await readFrontendDataFile("analytics.json");
     const analyticsData = analyticsRaw ? parseAnalytics(analyticsRaw) : null;
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 100;
-    res.json(mapHealthHistory(analyticsData, limit));
+    res.json(mapHealthHistory(analyticsData, limitParsed.value));
   } catch (error) {
     res.status(500).json({ error: "Internal Server Error" });
   }
@@ -177,23 +220,46 @@ async function loadIncidentsData() {
 }
 
 domainRouter.get("/incidents", async (req, res) => {
+  const limitParsed = parsePositiveIntQuery(req.query.limit, "limit", 50, 200);
+  if (limitParsed.error) {
+    res
+      .status(400)
+      .json({ error: limitParsed.error, code: "INVALID_QUERY_PARAM" });
+    return;
+  }
+
+  const offsetParsed = parseNonNegativeIntQuery(req.query.offset, "offset", 0);
+  if (offsetParsed.error) {
+    res
+      .status(400)
+      .json({ error: offsetParsed.error, code: "INVALID_QUERY_PARAM" });
+    return;
+  }
+
+  let cursorVal: number | undefined = undefined;
+  if (req.query.cursor !== undefined) {
+    const cursorParsed = parseNonNegativeIntQuery(req.query.cursor, "cursor");
+    if (cursorParsed.error) {
+      res
+        .status(400)
+        .json({ error: cursorParsed.error, code: "INVALID_QUERY_PARAM" });
+      return;
+    }
+    cursorVal = cursorParsed.value;
+  }
+
   try {
     const incidentsData = await loadIncidentsData();
 
-    const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
-    const offset = req.query.offset ? parseInt(req.query.offset as string) : 0;
-    const cursor = req.query.cursor
-      ? parseInt(req.query.cursor as string)
-      : undefined;
     const service = req.query.service as string | undefined;
     const severity = req.query.severity as string | undefined;
     const status = req.query.status as string | undefined;
     const since = req.query.since as string | undefined;
 
     const result = mapIncidentList(incidentsData, {
-      limit,
-      offset,
-      cursor,
+      limit: limitParsed.value,
+      offset: offsetParsed.value,
+      cursor: cursorVal,
       service,
       severity,
       status,

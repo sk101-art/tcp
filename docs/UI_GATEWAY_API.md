@@ -1,9 +1,9 @@
 # UI Gateway REST API Documentation
 
-**Version:** 2.0.0  
-**Base URL:** `/api`  
+**Version:** 2.1.0\
+**Base URL:** `/api`\
 **Target Environment:** Laptop 1 → UI Gateway Boundary  
-**Status:** COMPLETE (Phase 2)
+**Status:** COMPLETE (Phase 2.1 Hardened)
 
 ---
 
@@ -12,7 +12,34 @@
 1. **Read & Normalization Boundary:** The UI Gateway serves strictly as a read, normalization, and projection layer isolating the browser from backend filesystem and process dependencies.
 2. **No Hallucinated / Mock Data:** When underlying data sources are offline, delayed, or degraded, the Gateway returns structured unavailable/stale status payloads rather than fallback mock data.
 3. **Graceful Subsystem Degradation:** Individual endpoint failures or partial pipeline degradation do not cause application-wide 500 crashes.
-4. **Security & Whitelisting:** Strict path whitelisting prevents directory traversal. No raw backend Windows filesystem paths or secrets are exposed.
+4. **Strict Query Parameter Validation:** All numeric query parameters (`limit`, `offset`, `cursor`) and enum filters (`window`, `metric`) are strictly validated. Non-numeric or out-of-bound values trigger immediate structured HTTP 400 errors instead of propagating `NaN` or unconstrained queries.
+5. **Security & Whitelisting:** Strict path whitelisting prevents directory traversal. No raw backend Windows filesystem paths or secrets are exposed.
+
+---
+
+## Standard Error Formats
+
+### 1. HTTP 400 Bad Request
+Triggered by invalid query parameters or unparseable formats:
+```json
+{
+  "error": "Query parameter 'limit' must be a positive integer, received 'abc'",
+  "code": "INVALID_QUERY_PARAM"
+}
+```
+Specific error codes:
+* `INVALID_QUERY_PARAM`: For non-integer or out-of-range numeric query parameters (`limit`, `offset`, `cursor`).
+* `INVALID_WINDOW`: For unsupported time windows (supported: `1m`, `5m`, `15m`, `30m`, `1h`).
+* `INVALID_METRIC`: For unsupported metric projections (supported: `cpu`, `memory`, `networkRx`, `networkTx`).
+
+### 2. HTTP 404 Not Found
+Triggered when requesting a resource (service, incident, evidence) with an unrecognized ID:
+```json
+{
+  "error": "Service not found",
+  "serviceId": "non-existent-service"
+}
+```
 
 ---
 
@@ -57,7 +84,11 @@
   2. Fallback: `runtime/status_bar/pipeline/current.json`
 * **Parameters:** None
 * **Payload Bounds:** $\approx 640\text{ B}$
-* **Response Contract:**
+* **Readiness Value Semantics:**
+  - `true`: Explicitly verified by subsystem readiness check.
+  - `false`: Explicitly verified failure.
+  - `null`: Unavailable / not observed / unproven by the active data source.
+* **Response Contract (Live Integration API):**
   ```json
   {
     "available": true,
@@ -89,7 +120,38 @@
     "freshness": "fresh"
   }
   ```
-* **Freshness Policy:** Operational tier (`fresh` < 15s).
+* **Response Contract (Status Bar Projection Fallback):**
+  *(When integration API is unavailable, unproven subsystem fields return `null` instead of fabricated booleans)*
+  ```json
+  {
+    "available": true,
+    "alive": true,
+    "ready": true,
+    "phase2Ready": null,
+    "lastRunId": "run_1cc8c50fedac4ccda230da286fdd0778",
+    "lastRunStatus": "SUCCEEDED",
+    "lastRunFinishedAt": "2026-09-01T10:02:44Z",
+    "runStatusCounts": {
+      "SUCCEEDED": 1
+    },
+    "queueDepth": 0,
+    "readiness": {
+      "status": "ready",
+      "contractsValid": null,
+      "phase2FrozenFilesValid": null,
+      "databaseReady": null,
+      "chromaReady": null,
+      "embeddingModelWarm": null,
+      "phase2Tag": null,
+      "phase2Commit": null
+    },
+    "latestResultCount": null,
+    "source": "status_projection",
+    "generatedAt": "2026-09-01T10:02:44Z",
+    "servedAt": "2026-09-02T14:10:00.000Z",
+    "freshness": "delayed"
+  }
+  ```
 
 ---
 
@@ -220,11 +282,12 @@
 * **Status:** `IMPLEMENTED`
 * **Authoritative Source:** `laptop1/frontend_data/time_series.json`
 * **Parameters:**
-  - `limit` (Query, optional, default: 100, max: 1000)
+  - `limit` (Query, optional, default: 100, min: 1, max: 1000). Values > 1000 are clamped to 1000. Non-positive or non-integer values return HTTP 400.
   - `service` (Query, optional) — filter by container name
-  - `metric` (Query, optional)
+  - `window` (Query, optional) — supported values: `1m`, `5m`, `15m`, `30m`, `1h`. Invalid values return HTTP 400.
+  - `metric` (Query, optional) — supported values: `cpu`, `memory`, `networkRx`, `networkTx`. Invalid values return HTTP 400.
 * **Payload Bounds:** $\approx 6\text{ KB}$ for 50 points; capped at 1000 points max.
-* **Response Contract:**
+* **Response Contract (All metrics):**
   ```json
   [
     {
@@ -237,6 +300,16 @@
     }
   ]
   ```
+* **Response Contract (Single metric projection, e.g. `?metric=cpu`):**
+  ```json
+  [
+    {
+      "timestamp": "2026-09-02T12:20:39Z",
+      "container": "payment-service",
+      "cpu": 7.14
+    }
+  ]
+  ```
 
 ---
 
@@ -245,7 +318,7 @@
 * **Status:** `IMPLEMENTED`
 * **Authoritative Source:** `laptop1/frontend_data/analytics.json`
 * **Parameters:**
-  - `limit` (Query, optional, default: 100, max: 200)
+  - `limit` (Query, optional, default: 100, min: 1, max: 200). Values > 200 are clamped to 200. Non-positive or non-integer values return HTTP 400.
 * **Payload Bounds:** $\approx 2.5\text{ KB}$ (50 points)
 * **Response Contract:**
   ```json
@@ -264,9 +337,9 @@
 * **Status:** `IMPLEMENTED`
 * **Authoritative Sources:** `laptop1/frontend_data/processed_incidents.json` (fallback: `unified_master_dataset.json`)
 * **Parameters:**
-  - `limit` (Query, optional, default: 50, min: 1, max: 200)
-  - `offset` (Query, optional, default: 0)
-  - `cursor` (Query, optional)
+  - `limit` (Query, optional, default: 50, min: 1, max: 200). Values > 200 are clamped to 200. Non-positive or non-integer values return HTTP 400.
+  - `offset` (Query, optional, default: 0, min: 0). Negative or non-integer values return HTTP 400.
+  - `cursor` (Query, optional, min: 0). Negative or non-integer values return HTTP 400.
   - `service` (Query, optional) — filter by target service
   - `severity` (Query, optional) — filter by CRITICAL, HIGH, MEDIUM, LOW
   - `status` (Query, optional)
