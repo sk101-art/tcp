@@ -156,6 +156,8 @@ async def publish_incident_lifecycle(
     publisher: EventPublisher,
     state_store: TransportStateStore,
     dry_run: bool = False,
+    force: bool = False,
+    correlation_id: str | None = None,
 ) -> tuple[bool, str, str]:
     """Execute and publish the full 7-step ordered Laptop 1 event lifecycle for one incident.
 
@@ -174,12 +176,13 @@ async def publish_incident_lifecycle(
     canonical_payload = {b: entry[b] for b in CANONICAL_BLOCKS}
     payload_hash = compute_payload_hash(canonical_payload)
 
-    if not state_store.should_publish(incident_id, payload_hash):
-        print(f"[publisher] SKIPPED_UNCHANGED incidentId={incident_id} hash={payload_hash[:12]}")
+    correlation_id = correlation_id or f"corr_{uuid.uuid4().hex}"
+
+    if not force and not state_store.should_publish(correlation_id, incident_id, payload_hash):
+        print(f"[publisher] SKIPPED_ALREADY_PUBLISHED corrId={correlation_id} incidentId={incident_id}")
         return True, incident_id, "skipped"
 
     git_sha = get_git_sha(laptop1_dir)
-    correlation_id = f"corr_{uuid.uuid4().hex}"
 
     # Extract Phase 1 & Phase 2 summaries from canonical entry
     detected_service = entry.get("service_health", {}).get("target_service") or incident_event.get("target_service") or "order-service"
@@ -433,6 +436,39 @@ async def run_publisher(args: argparse.Namespace) -> int:
 
     print(f"[publisher] Summary: {published_count} published/validated, {skipped_count} skipped")
     return 0
+
+
+async def publish_laptop1_incident(
+    dataset_path: str | Path = "laptop1/frontend_data/unified_master_dataset.json",
+    incident_id: str = "order-service_51",
+    state_db_path: str | Path = "runtime/laptop1_transport.db",
+    nats_url: str = DEFAULT_NATS_URL,
+    dry_run: bool = False,
+    force: bool = False,
+    correlation_id: str | None = None,
+) -> tuple[bool, str, str]:
+    """Programmatically publish Laptop 1 incident pipeline lifecycle events."""
+    ds_path = Path(dataset_path).resolve()
+    dataset = load_dataset(ds_path)
+    laptop1_dir = ds_path.parent.parent if ds_path.parent.name == "frontend_data" else ds_path.parent
+
+    entries = select_incidents(dataset, incident_id, False)
+    if not entries:
+        raise ValueError(f"Incident ID '{incident_id}' not found in {ds_path}")
+
+    state_store = TransportStateStore(str(state_db_path))
+    publisher = EventPublisher(nats_url=nats_url)
+
+    if not dry_run:
+        await publisher.connect()
+
+    try:
+        return await publish_incident_lifecycle(
+            entries[0], dataset, laptop1_dir, publisher, state_store, dry_run=dry_run, force=force, correlation_id=correlation_id
+        )
+    finally:
+        if not dry_run:
+            await publisher.close()
 
 
 def main() -> None:
