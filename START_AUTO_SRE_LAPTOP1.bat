@@ -1,10 +1,27 @@
 @echo off
-setlocal
+setlocal enabledelayedexpansion
 title Auto-SRE Laptop 1 Autonomous Runtime Supervisor
 
-cd /d "C:\Users\sujay\Downloads\tcp_aum"
+:: Detect current script directory (works in any deployment path)
+for %%i in ("%~dp0.") do set "LAPTOP1_ROOT=%%~fi"
+cd /d "!LAPTOP1_ROOT!"
 
-set PYTHON=c:\Users\sujay\Downloads\tcp_aum\laptop1-codex-validation\.venv-phase1\Scripts\python.exe
+:: Auto-detect venv (works in submodule or standalone)
+if exist "laptop1-codex-validation\.venv-phase1\Scripts\python.exe" (
+    set "PYTHON=!LAPTOP1_ROOT!\laptop1-codex-validation\.venv-phase1\Scripts\python.exe"
+) else if exist ".venv-phase1\Scripts\python.exe" (
+    set "PYTHON=!LAPTOP1_ROOT!\.venv-phase1\Scripts\python.exe"
+) else (
+    for /f "delims=" %%i in ('where python') do set "PYTHON=%%i"
+)
+
+if not exist "!PYTHON!" (
+    echo [ERROR] Python interpreter not found at !PYTHON!
+    echo [HINT] Create venv: python -m venv laptop1-codex-validation\.venv-phase1
+    pause
+    exit /b 1
+)
+
 set PID_FILE=runtime\engine\laptop1_engine.pid
 
 echo ============================================================
