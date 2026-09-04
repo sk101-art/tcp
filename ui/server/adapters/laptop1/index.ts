@@ -34,6 +34,13 @@ import {
   parseMetricQuery,
 } from "./validation";
 import { globalEventHub } from "./events";
+import {
+  getBusinessProfile,
+  setBusinessProfile,
+  getIncidentImpact,
+  calculateIncidentImpact,
+  healthCheck as businessEngineHealthCheck,
+} from "./business-engine-client";
 
 export const laptop1Router = Router();
 export const domainRouter = Router();
@@ -361,6 +368,98 @@ domainRouter.get("/system/snapshot", async (req, res) => {
     res.json(snapshot);
   } catch (error) {
     console.error("[laptop1-adapter] Error in /system/snapshot:", error);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+// ==========================================
+// BUSINESS ENGINE ENDPOINTS
+// ==========================================
+
+domainRouter.get("/business/profile", async (req, res) => {
+  try {
+    const profile = await getBusinessProfile();
+    if (profile) {
+      res.json({ status: "ok", profile });
+    } else {
+      res.status(404).json({ error: "Business profile not configured" });
+    }
+  } catch (error) {
+    console.error("[laptop1-adapter] Error in /business/profile:", error);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.put("/business/profile", async (req, res) => {
+  try {
+    const profile = req.body;
+    const success = await setBusinessProfile(profile);
+    if (success) {
+      res.json({ status: "profile_stored", profile_id: `org_${Date.now()}` });
+    } else {
+      res
+        .status(502)
+        .json({ error: "Could not store profile in Business Engine" });
+    }
+  } catch (error) {
+    console.error("[laptop1-adapter] Error in PUT /business/profile:", error);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.get("/incidents/:id/impact", async (req, res) => {
+  try {
+    const impact = await getIncidentImpact(req.params.id);
+    if (impact) {
+      res.json(impact);
+    } else {
+      res.status(404).json({ error: "Impact not calculated for incident" });
+    }
+  } catch (error) {
+    console.error(
+      "[laptop1-adapter] Error in /incidents/:id/impact:",
+      error
+    );
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.post("/incidents/:id/calculate-impact", async (req, res) => {
+  try {
+    const incident = req.body;
+    const impact = await calculateIncidentImpact(
+      incident.incident_id || req.params.id,
+      incident.correlation_id || "",
+      incident.fault_type || "unknown",
+      incident.severity || "MEDIUM",
+      incident.service_type || "API_GATEWAY",
+      incident.degraded_count || 0,
+      incident.total_count || 1,
+      incident.incident_start_utc || new Date().toISOString(),
+      incident.auto_sre_elapsed_minutes || 0,
+      incident.incident_context
+    );
+
+    if (impact) {
+      res.json(impact);
+    } else {
+      res.status(502).json({ error: "Business Engine calculation failed" });
+    }
+  } catch (error) {
+    console.error(
+      "[laptop1-adapter] Error in POST /incidents/:id/calculate-impact:",
+      error
+    );
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.get("/business/health", async (req, res) => {
+  try {
+    const healthy = await businessEngineHealthCheck();
+    res.json({ status: healthy ? "healthy" : "unhealthy" });
+  } catch (error) {
+    console.error("[laptop1-adapter] Error in /business/health:", error);
     res.status(500).json({ error: "Internal Server Error" });
   }
 });

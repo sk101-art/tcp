@@ -1,6 +1,6 @@
 /* Four-color analytics command center: dark teal foundation, rust loss signals, light-mauve inputs, olive positive metrics. */
-import React, { useMemo, useState } from 'react';
-import { Activity, Calculator, CircleDollarSign, Clock3, Database, Gauge, Layers3, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Zap } from 'lucide-react';
+import React, { useMemo, useState, useEffect } from 'react';
+import { Activity, Calculator, CircleDollarSign, Clock3, Database, Gauge, Layers3, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Zap, RefreshCw, AlertCircle } from 'lucide-react';
 
 type ServiceKey = 'Payment' | 'Order' | 'Authentication' | 'API Gateway' | 'Redis';
 type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM';
@@ -58,11 +58,56 @@ export const BusinessImpactTab: React.FC = () => {
   const [degradationFactor, setDegradationFactor] = useState('0.65');
   const [cartRecoveryRate, setCartRecoveryRate] = useState('20');
   const [selectedSegment, setSelectedSegment] = useState('Revenue impact');
+  const [businessProfile, setBusinessProfile] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [engineHealth, setEngineHealth] = useState<boolean | null>(null);
+
+  // Load business profile on mount
+  useEffect(() => {
+    const fetchProfile = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        // Check engine health
+        const healthRes = await fetch('/api/business/health');
+        setEngineHealth(healthRes.ok);
+
+        // Fetch business profile
+        const profileRes = await fetch('/api/business/profile');
+        if (profileRes.ok) {
+          const data = await profileRes.json();
+          setBusinessProfile(data.profile);
+          // Populate form from profile
+          if (data.profile) {
+            setMonthlyInfrastructureCost(
+              data.profile.monthly_infrastructure_cost?.toString() || '12000'
+            );
+            setSreHourlyCost(
+              data.profile.sre_hourly_rate?.toString() || '120'
+            );
+            setActiveEngineers(
+              data.profile.active_incident_engineers?.toString() || '1.5'
+            );
+          }
+        } else {
+          setError('Business profile not configured. Please upload configuration.');
+        }
+      } catch (err) {
+        setError(`Failed to load business profile: ${err}`);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProfile();
+  }, []);
 
   const service = affectedContainer.service;
   const severity = affectedContainer.severity;
   const manualFixMinutes = manualFixTimes[service][severity];
   const autoFixMinutes = affectedContainer.autoFixMinutes;
+
   const model = useMemo(() => {
     const recovery = Math.min(100, Math.max(0, numberValue(cartRecoveryRate))) / 100;
     const traffic = Math.min(100, Math.max(0, numberValue(affectedTrafficPercent))) / 100;
@@ -99,7 +144,42 @@ export const BusinessImpactTab: React.FC = () => {
 
   return (
     <div className="space-y-5 pb-10 text-[#FFFFFF]">
-      <div className="flex items-end justify-between gap-4"><div><div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#00E5FF]"><Calculator className="h-4 w-4" />Business impact intelligence</div><h1 className="mt-2 text-2xl font-bold tracking-tight text-[#FFFFFF]">Financial control plane</h1><p className="mt-1 text-xs text-[#FFFFFF]/70">Translate live service degradation into loss, recovery time, and Auto-SRE value.</p></div><span className="hidden rounded-full border border-[#00E5FF]/70 bg-[#00E5FF]/15 px-3 py-1.5 font-mono text-[10px] text-[#00E5FF] sm:inline-flex">LIVE MODEL · {affectedContainer.name}</span></div>
+      <div className="flex items-end justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#00E5FF]">
+            <Calculator className="h-4 w-4" />Business impact intelligence
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#FFFFFF]">Financial control plane</h1>
+          <p className="mt-1 text-xs text-[#FFFFFF]/70">Translate live service degradation into loss, recovery time, and Auto-SRE value.</p>
+        </div>
+        <div className="flex gap-2">
+          {engineHealth === false && (
+            <span className="flex items-center gap-2 rounded-full border border-[#EF4444]/70 bg-[#EF4444]/15 px-3 py-1.5 font-mono text-[10px] text-[#EF4444]">
+              <AlertCircle className="h-3 w-3" />
+              Business Engine offline
+            </span>
+          )}
+          {engineHealth === true && (
+            <span className="flex items-center gap-2 rounded-full border border-[#00E5FF]/70 bg-[#00E5FF]/15 px-3 py-1.5 font-mono text-[10px] text-[#00E5FF]">
+              <RefreshCw className="h-3 w-3 animate-spin" />
+              Engine connected
+            </span>
+          )}
+          <span className="hidden rounded-full border border-[#00E5FF]/70 bg-[#00E5FF]/15 px-3 py-1.5 font-mono text-[10px] text-[#00E5FF] sm:inline-flex">LIVE MODEL · {affectedContainer.name}</span>
+        </div>
+      </div>
+
+      {error && (
+        <div className="rounded-2xl border border-[#EF4444]/50 bg-[#EF4444]/10 p-4">
+          <p className="text-xs text-[#EF4444]">{error}</p>
+        </div>
+      )}
+
+      {loading && (
+        <div className="rounded-2xl border border-[#00E5FF]/45 bg-[#090909] p-4 text-center">
+          <p className="text-xs text-[#FFFFFF]/70">Loading business profile...</p>
+        </div>
+      )}
 
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Impact KPI summary">
         {kpis.map(({ label, value, change, tone, icon: Icon }) => <article key={label} className="rounded-2xl border border-[#00E5FF]/45 bg-[#090909] p-4 shadow-[0_12px_28px_rgba(9,9,9,0.45)]"><div className="flex items-center justify-between"><span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#FFFFFF]/70">{label}</span><Icon className={`h-4 w-4 ${tone === 'rust' ? 'text-[#EF4444]' : 'text-[#22C55E]'}`} /></div><div className="mt-3 flex items-end justify-between gap-2"><strong className="font-mono text-xl text-[#FFFFFF]">{value}</strong><span className={`font-mono text-[10px] ${tone === 'rust' ? 'text-[#EF4444]' : 'text-[#22C55E]'}`}>{change}</span></div><div className="mt-3"><Sparkline tone={tone} /></div></article>)}

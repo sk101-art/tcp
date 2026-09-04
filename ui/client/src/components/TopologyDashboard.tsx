@@ -1,11 +1,18 @@
-import React, { useState } from 'react';
-import { 
-  ShieldAlert, Activity, Server, Cpu, HardDrive, Wifi, AlertTriangle, 
-  CheckCircle, ArrowUpDown, Filter, Terminal, RefreshCw, X, Play, Zap 
+import React, { useState, useEffect } from 'react';
+import {
+  ShieldAlert, Activity, Server, Cpu, HardDrive, Wifi, AlertTriangle,
+  CheckCircle, ArrowUpDown, Filter, Terminal, RefreshCw, X, Play, Zap, TrendingUp, DollarSign
 } from 'lucide-react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid, LineChart, Line } from 'recharts';
 import { toast } from 'sonner';
 import { containersList, appPerformanceMetrics, initialAlerts } from '../data/mockData';
+import {
+  fetchIncidentImpact,
+  formatCurrency,
+  getConfidenceBadgeColor,
+  getROI,
+  type IncidentImpact
+} from '../services/businessImpactService';
 
 export function TopologyDashboard() {
   const [severityFilter, setSeverityFilter] = useState<string>('all');
@@ -13,6 +20,27 @@ export function TopologyDashboard() {
   const [selectedContainer, setSelectedContainer] = useState<any | null>(null);
   const [selectedIncident, setSelectedIncident] = useState<any | null>(null);
   const [hoveredNode, setHoveredNode] = useState<string | null>(null);
+  const [incidentImpacts, setIncidentImpacts] = useState<Record<string, IncidentImpact | null>>({});
+  const [loadingImpacts, setLoadingImpacts] = useState<Set<string>>(new Set());
+
+  // Load impact data for incidents
+  useEffect(() => {
+    const loadImpacts = async () => {
+      for (const alert of initialAlerts) {
+        if (!incidentImpacts.hasOwnProperty(alert.id)) {
+          setLoadingImpacts(prev => new Set([...prev, alert.id]));
+          const impact = await fetchIncidentImpact(alert.id);
+          setIncidentImpacts(prev => ({ ...prev, [alert.id]: impact }));
+          setLoadingImpacts(prev => {
+            const next = new Set(prev);
+            next.delete(alert.id);
+            return next;
+          });
+        }
+      }
+    };
+    loadImpacts();
+  }, []);
 
   const filteredAlerts = initialAlerts
     .filter(alert => severityFilter === 'all' || alert.severity === severityFilter)
@@ -262,44 +290,79 @@ export function TopologyDashboard() {
           </div>
         </div>
 
-        {/* Alerts Feed List */}
+        {/* Alerts Feed List with Business Impact */}
         <div className="space-y-3">
-          {filteredAlerts.map((alert: any) => (
-            <div
-              key={alert.id}
-              onClick={() => setSelectedIncident(alert)}
-              className="p-4 rounded-2xl bg-[#090909]/80 border border-[#00E5FF]/30 hover:border-[#00E5FF] transition-all cursor-pointer flex flex-col md:flex-row items-start md:items-center justify-between gap-3 group shadow-[0_0_15px_rgba(0,229,255,0.1)]"
-            >
-              <div className="flex items-center gap-3">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
-                  alert.severity === 'critical'
-                    ? 'bg-[#1E1E1E]/20 text-[#FFFFFF] border border-[#00E5FF]/40 animate-pulse'
-                    : alert.severity === 'warning'
-                    ? 'bg-[#00E5FF]/20 text-[#FFFFFF] border border-[#00E5FF]/40'
-                    : 'bg-[#1E1E1E]/20 text-[#FFFFFF] border border-[#00E5FF]/40'
-                }`}>
-                  <ShieldAlert className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-[#FFFFFF] font-mono group-hover:text-[#FFFFFF] transition-colors">{alert.title}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase border ${
-                      alert.severity === 'critical' ? 'bg-[#1E1E1E]/20 text-[#FFFFFF] border-[#00E5FF]/40' : 'bg-[#1E1E1E]/20 text-[#FFFFFF] border-[#00E5FF]/40'
+          {filteredAlerts.map((alert: any) => {
+            const impact = incidentImpacts[alert.id];
+            const isLoadingImpact = loadingImpacts.has(alert.id);
+            const roi = impact ? getROI(impact.impact.estimated_manual_loss_usd, impact.impact.auto_sre_loss_usd) : 0;
+
+            return (
+              <div
+                key={alert.id}
+                onClick={() => setSelectedIncident(alert)}
+                className="p-4 rounded-2xl bg-[#090909]/80 border border-[#00E5FF]/30 hover:border-[#00E5FF] transition-all cursor-pointer flex flex-col gap-3 group shadow-[0_0_15px_rgba(0,229,255,0.1)]"
+              >
+                <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold ${
+                      alert.severity === 'critical'
+                        ? 'bg-[#1E1E1E]/20 text-[#FFFFFF] border border-[#00E5FF]/40 animate-pulse'
+                        : alert.severity === 'warning'
+                        ? 'bg-[#00E5FF]/20 text-[#FFFFFF] border border-[#00E5FF]/40'
+                        : 'bg-[#1E1E1E]/20 text-[#FFFFFF] border border-[#00E5FF]/40'
                     }`}>
-                      {alert.severity}
+                      <ShieldAlert className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-xs text-[#FFFFFF] font-mono group-hover:text-[#FFFFFF] transition-colors">{alert.title}</span>
+                        <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold uppercase border ${
+                          alert.severity === 'critical' ? 'bg-[#1E1E1E]/20 text-[#FFFFFF] border-[#00E5FF]/40' : 'bg-[#1E1E1E]/20 text-[#FFFFFF] border-[#00E5FF]/40'
+                        }`}>
+                          {alert.severity}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#FFFFFF] mt-0.5 font-mono">{alert.service} • {alert.timestamp}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
+                    <span className="text-xs font-mono text-[#FFFFFF] bg-[#1E1E1E]/10 px-3 py-1 rounded-xl border border-[#00E5FF]/20">
+                      Click for AI Problem Diagnosis →
                     </span>
                   </div>
-                  <p className="text-xs text-[#FFFFFF] mt-0.5 font-mono">{alert.service} • {alert.timestamp}</p>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end">
-                <span className="text-xs font-mono text-[#FFFFFF] bg-[#1E1E1E]/10 px-3 py-1 rounded-xl border border-[#00E5FF]/20">
-                  Click for AI Problem Diagnosis →
-                </span>
+                {/* Business Impact Card */}
+                {impact && (
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2 pt-2 border-t border-[#00E5FF]/20">
+                    <div className="text-[10px]">
+                      <span className="text-[#FFFFFF]/70 block uppercase font-mono">Burn Rate</span>
+                      <span className="text-[#EF4444] font-bold font-mono">{formatCurrency(impact.impact.burn_rate_per_minute)}/min</span>
+                    </div>
+                    <div className="text-[10px]">
+                      <span className="text-[#FFFFFF]/70 block uppercase font-mono">Projected Savings</span>
+                      <span className="text-[#22C55E] font-bold font-mono">{formatCurrency(impact.impact.projected_savings_usd)}</span>
+                    </div>
+                    <div className="text-[10px]">
+                      <span className="text-[#FFFFFF]/70 block uppercase font-mono">ROI</span>
+                      <span className="text-[#22C55E] font-bold font-mono">{roi}%</span>
+                    </div>
+                    <div className="text-[10px]">
+                      <span className={`text-block uppercase font-mono px-2 py-1 rounded border ${getConfidenceBadgeColor(impact.confidence.level)}`}>
+                        {impact.confidence.level} ({Math.round(impact.confidence.score * 100)}%)
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {isLoadingImpact && (
+                  <div className="text-[10px] text-[#FFFFFF]/50 font-mono">Loading financial metrics...</div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -354,22 +417,52 @@ export function TopologyDashboard() {
         </div>
       )}
 
-      {/* Incident AI Diagnosis Modal */}
+      {/* Incident AI Diagnosis Modal with Business Impact */}
       {selectedIncident && (
         <div className="fixed inset-0 z-50 bg-[#090909]/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="glass-panel p-6 rounded-3xl border border-[#00E5FF]/60 w-full max-w-2xl space-y-4 bg-[#090909]/95 shadow-[0_0_50px_rgba(255,255,255,0.4)] text-[#FFFFFF]">
+          <div className="glass-panel p-6 rounded-3xl border border-[#00E5FF]/60 w-full max-w-3xl space-y-4 bg-[#090909]/95 shadow-[0_0_50px_rgba(255,255,255,0.4)] text-[#FFFFFF]">
             <div className="flex items-center justify-between pb-3 border-b border-[#00E5FF]/30">
               <div className="flex items-center gap-3">
                 <ShieldAlert className="w-6 h-6 text-[#FFFFFF]" />
                 <div>
                   <h3 className="text-base font-bold text-[#FFFFFF] font-mono">{selectedIncident.title}</h3>
-                  <p className="text-xs text-[#FFFFFF] font-mono">AI Problem Diagnosis & Reasoning</p>
+                  <p className="text-xs text-[#FFFFFF] font-mono">AI Problem Diagnosis & Business Impact Analysis</p>
                 </div>
               </div>
               <button onClick={() => setSelectedIncident(null)} className="w-8 h-8 rounded-full bg-[#1E1E1E]/20 flex items-center justify-center text-[#FFFFFF]">
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {/* Business Impact Summary */}
+            {incidentImpacts[selectedIncident.id] && (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 rounded-2xl bg-[#1E1E1E]/30 border border-[#00E5FF]/20">
+                <div>
+                  <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">Burn Rate</p>
+                  <p className="text-sm font-bold text-[#EF4444] font-mono mt-1">
+                    {formatCurrency(incidentImpacts[selectedIncident.id]!.impact.burn_rate_per_minute)}/min
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">Projected Savings</p>
+                  <p className="text-sm font-bold text-[#22C55E] font-mono mt-1">
+                    {formatCurrency(incidentImpacts[selectedIncident.id]!.impact.projected_savings_usd)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">Manual Loss</p>
+                  <p className="text-sm font-bold text-[#EF4444] font-mono mt-1">
+                    {formatCurrency(incidentImpacts[selectedIncident.id]!.impact.estimated_manual_loss_usd)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">Confidence</p>
+                  <p className={`text-sm font-bold font-mono mt-1 px-2 py-1 rounded inline-block ${getConfidenceBadgeColor(incidentImpacts[selectedIncident.id]!.confidence.level)}`}>
+                    {incidentImpacts[selectedIncident.id]!.confidence.level}
+                  </p>
+                </div>
+              </div>
+            )}
 
             <div className="space-y-3 font-mono text-xs">
               <div className="p-4 rounded-2xl bg-[#090909] border border-[#00E5FF]/30 space-y-2">

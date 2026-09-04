@@ -1,14 +1,37 @@
-import React, { useState } from 'react';
-import { Activity, Zap, RefreshCw, AlertTriangle, CheckCircle2, ShieldAlert, Cpu, Globe, Server, Database, Plus, Minus, Terminal, HardDrive } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Activity, Zap, RefreshCw, AlertTriangle, CheckCircle2, ShieldAlert, Cpu, Globe, Server, Database, Plus, Minus, Terminal, HardDrive, TrendingUp, DollarSign } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar, Legend } from 'recharts';
 import { toast } from 'sonner';
+import {
+  fetchBusinessProfile,
+  calculateIncidentImpact,
+  formatCurrency,
+  getROI,
+  type BusinessProfile,
+  type IncidentImpact
+} from '../services/businessImpactService';
 
 export const SimulatorTab: React.FC = () => {
+  // Business Profile State
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile | null>(null);
+  const [incidentImpact, setIncidentImpact] = useState<IncidentImpact | null>(null);
+  const [loadingImpact, setLoadingImpact] = useState(false);
+
+  // Load business profile on mount
+  useEffect(() => {
+    const loadProfile = async () => {
+      const profile = await fetchBusinessProfile();
+      setBusinessProfile(profile);
+    };
+    loadProfile();
+  }, []);
+
   // Fault Injection State
   const [selectedService, setSelectedService] = useState('Gateway');
   const [faultType, setFaultType] = useState('Latency Spike');
   const [isFaultActive, setIsFaultActive] = useState(false);
   const [currentLatency, setCurrentLatency] = useState(12);
+  const [faultDurationMinutes, setFaultDurationMinutes] = useState(5);
 
   // Baseline Simulator State
   const [baselineLoadRate, setBaselineLoadRate] = useState(690);
@@ -56,7 +79,7 @@ export const SimulatorTab: React.FC = () => {
     { time: '10:25', load: 685, spike: 0 },
   ]);
 
-  const handleInjectChaos = () => {
+  const handleInjectChaos = async () => {
     setIsFaultActive(true);
     setCurrentLatency(297);
     setFaultTraceData(prev => [
@@ -68,6 +91,28 @@ export const SimulatorTab: React.FC = () => {
       { time: '12:10', latency: 297 },
     ]);
     toast.success(`Injected ${faultType} into ${selectedService}! Latency surged to 297ms.`);
+
+    // Calculate business impact
+    setLoadingImpact(true);
+    const impact = await calculateIncidentImpact({
+      incident_id: `sim_${Date.now()}`,
+      correlation_id: `corr_${Date.now()}`,
+      fault_type: faultType.toLowerCase().replace(' ', '_'),
+      severity: 'HIGH',
+      service_type: selectedService === 'Gateway' ? 'API_GATEWAY' : selectedService.toUpperCase(),
+      degraded_count: 2,
+      total_count: 6,
+      incident_start_utc: new Date().toISOString(),
+      auto_sre_elapsed_minutes: 3,
+      incident_context: {
+        simulated: true,
+        fault_type: faultType,
+        latency_ms: 297,
+        duration_minutes: faultDurationMinutes,
+      }
+    });
+    setIncidentImpact(impact);
+    setLoadingImpact(false);
   };
 
   const handleResetFault = () => {
@@ -329,7 +374,7 @@ export const SimulatorTab: React.FC = () => {
         </div>
 
         {/* Controls for Fault Injection */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <div className="space-y-1.5">
             <label className="text-xs font-mono text-[#FFFFFF] uppercase">Target Microservice</label>
             <select
@@ -356,6 +401,18 @@ export const SimulatorTab: React.FC = () => {
               <option value="CPU Throttling">CPU Throttling (95%)</option>
               <option value="Connection Timeout">Connection Timeout</option>
             </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-mono text-[#FFFFFF] uppercase">Duration (min)</label>
+            <input
+              type="number"
+              min="1"
+              max="60"
+              value={faultDurationMinutes}
+              onChange={(e) => setFaultDurationMinutes(parseInt(e.target.value, 10))}
+              className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
+            />
           </div>
 
           <div className="flex items-end">
@@ -395,6 +452,44 @@ export const SimulatorTab: React.FC = () => {
             </ResponsiveContainer>
           </div>
         </div>
+
+        {/* Business Impact Analysis */}
+        {incidentImpact && (
+          <div className="p-4 rounded-2xl bg-[#1E1E1E]/30 border border-[#00E5FF]/20 space-y-3">
+            <div className="flex items-center gap-2">
+              <TrendingUp className="w-4 h-4 text-[#22C55E]" />
+              <h3 className="text-xs font-mono font-bold uppercase text-[#FFFFFF]">Business Impact Analysis</h3>
+              {loadingImpact && <span className="text-[10px] text-[#FFFFFF]/50">Calculating...</span>}
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div>
+                <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">Burn Rate</p>
+                <p className="text-sm font-bold text-[#EF4444] font-mono mt-1">
+                  {formatCurrency(incidentImpact.impact.burn_rate_per_minute)}/min
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">Projected Savings</p>
+                <p className="text-sm font-bold text-[#22C55E] font-mono mt-1">
+                  {formatCurrency(incidentImpact.impact.projected_savings_usd)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">Manual Loss</p>
+                <p className="text-sm font-bold text-[#EF4444] font-mono mt-1">
+                  {formatCurrency(incidentImpact.impact.estimated_manual_loss_usd)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] text-[#FFFFFF]/70 uppercase font-mono">ROI</p>
+                <p className="text-sm font-bold text-[#22C55E] font-mono mt-1">
+                  {getROI(incidentImpact.impact.estimated_manual_loss_usd, incidentImpact.impact.auto_sre_loss_usd)}%
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* SECTION 4: TELEMETRY BASELINE & LOAD SPIKE SIMULATOR */}
