@@ -40,6 +40,11 @@ import {
   getIncidentImpact,
   calculateIncidentImpact,
   healthCheck as businessEngineHealthCheck,
+  getIncidentsWithImpact,
+  getImpactTrending,
+  getSLACompliance,
+  getROIProjections,
+  getMonthlySummary,
 } from "./business-engine-client";
 
 export const laptop1Router = Router();
@@ -460,6 +465,100 @@ domainRouter.get("/business/health", async (req, res) => {
     res.json({ status: healthy ? "healthy" : "unhealthy" });
   } catch (error) {
     console.error("[laptop1-adapter] Error in /business/health:", error);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.get("/business/incidents-with-impact", async (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit as string) || 50;
+    const offset = parseInt(req.query.offset as string) || 0;
+    const incidents = await getIncidentsWithImpact(limit, offset);
+
+    if (incidents) {
+      res.json({ status: "ok", incidents, count: incidents.length });
+    } else {
+      res.json({ status: "ok", incidents: [], count: 0 });
+    }
+  } catch (error) {
+    console.error(
+      "[laptop1-adapter] Error in /business/incidents-with-impact:",
+      error
+    );
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.get("/business/impact-trending", async (req, res) => {
+  try {
+    const timeRangeDays = parseInt(req.query.days as string) || 30;
+    const trends = await getImpactTrending(timeRangeDays);
+
+    if (trends) {
+      res.json({ status: "ok", trends, count: trends.length });
+    } else {
+      res.json({ status: "ok", trends: [], count: 0 });
+    }
+  } catch (error) {
+    console.error(
+      "[laptop1-adapter] Error in /business/impact-trending:",
+      error
+    );
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.get("/business/sla-compliance", async (req, res) => {
+  try {
+    const compliance = await getSLACompliance();
+
+    if (compliance) {
+      res.json({ status: "ok", compliance, count: compliance.length });
+    } else {
+      res.json({ status: "ok", compliance: [], count: 0 });
+    }
+  } catch (error) {
+    console.error(
+      "[laptop1-adapter] Error in /business/sla-compliance:",
+      error
+    );
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.get("/business/roi-projections", async (req, res) => {
+  try {
+    const projections = await getROIProjections();
+
+    if (projections) {
+      res.json({ status: "ok", projections, count: projections.length });
+    } else {
+      res.json({ status: "ok", projections: [], count: 0 });
+    }
+  } catch (error) {
+    console.error(
+      "[laptop1-adapter] Error in /business/roi-projections:",
+      error
+    );
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+domainRouter.get("/business/monthly-summary", async (req, res) => {
+  try {
+    const monthsBack = parseInt(req.query.months as string) || 12;
+    const summary = await getMonthlySummary(monthsBack);
+
+    if (summary) {
+      res.json({ status: "ok", summary, count: summary.length });
+    } else {
+      res.json({ status: "ok", summary: [], count: 0 });
+    }
+  } catch (error) {
+    console.error(
+      "[laptop1-adapter] Error in /business/monthly-summary:",
+      error
+    );
     res.status(500).json({ error: "Internal Server Error" });
   }
 });

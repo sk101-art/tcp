@@ -1,10 +1,42 @@
 /* Premium desktop rail: slate navigation column, cream text, taupe actions, and brown account anchor. */
 import React, { useState } from 'react';
-import { Activity, HelpCircle, LayoutDashboard, MessageSquare, MoreHorizontal, Plus, Search, Settings, Shield, TrendingUp, User, X } from 'lucide-react';
+import {
+  Activity,
+  HelpCircle,
+  LayoutDashboard,
+  MessageSquare,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Settings,
+  Shield,
+  TrendingUp,
+  User,
+  X,
+  AlertCircle,
+  BarChart3,
+  BookOpen,
+  Lock,
+  Zap,
+  Radio,
+  Server,
+} from 'lucide-react';
 import { initialChatHistory } from '../data/mockData';
 import { toast } from 'sonner';
 
-type ViewMode = 'chat' | 'dashboard' | 'simulator' | 'business-impact';
+type ViewMode =
+  | 'chat'
+  | 'mission-control'
+  | 'incidents'
+  | 'dashboard'
+  | 'simulator'
+  | 'business-impact'
+  | 'infrastructure'
+  | 'audit'
+  | 'copilot'
+  | 'learning'
+  | 'policy'
+  | 'reports';
 
 interface SidebarProps {
   onNewChat: () => void;
@@ -17,11 +49,17 @@ interface SidebarProps {
   onOpenAccount: () => void;
 }
 
-const navigation: Array<{ id: ViewMode; label: string; icon: React.ElementType }> = [
-  { id: 'chat', label: 'AI Copilot Chat', icon: MessageSquare },
-  { id: 'dashboard', label: 'Topology', icon: LayoutDashboard },
-  { id: 'business-impact', label: 'Impact', icon: TrendingUp },
-  { id: 'simulator', label: 'Simulator', icon: Activity },
+const navigation: Array<{ id: ViewMode; label: string; icon: React.ElementType; category: string }> = [
+  { id: 'mission-control', label: 'Mission Control', icon: Radio, category: 'Overview' },
+  { id: 'incidents', label: 'Incident Center', icon: AlertCircle, category: 'Overview' },
+  { id: 'business-impact', label: 'Impact Analysis', icon: TrendingUp, category: 'Analysis' },
+  { id: 'dashboard', label: 'Infrastructure', icon: Server, category: 'Analysis' },
+  { id: 'simulator', label: 'Simulator', icon: Zap, category: 'Tools' },
+  { id: 'audit', label: 'Audit Logs', icon: Shield, category: 'Compliance' },
+  { id: 'copilot', label: 'Copilot', icon: MessageSquare, category: 'Tools' },
+  { id: 'learning', label: 'Learning', icon: BookOpen, category: 'Intelligence' },
+  { id: 'policy', label: 'Policies', icon: Lock, category: 'Management' },
+  { id: 'reports', label: 'Reports', icon: BarChart3, category: 'Analytics' },
 ];
 
 export const Sidebar: React.FC<SidebarProps> = ({ onNewChat, activeChatId, onSelectChat, viewMode, onToggleView, userEmail, isLoggedIn, onOpenAccount }) => {
@@ -41,11 +79,31 @@ export const Sidebar: React.FC<SidebarProps> = ({ onNewChat, activeChatId, onSel
             <Plus className="h-4 w-4 shrink-0" /><span>New Incident Session</span>
           </button>
 
-          <nav aria-label="Primary views" className="space-y-1">
-            {navigation.map(({ id, label, icon: Icon }) => (
-              <button key={id} onClick={() => onToggleView(id)} className={`group flex w-full items-center gap-3 border-l-2 px-3 py-2.5 text-left text-xs font-mono transition-colors ${viewMode === id ? 'border-[#00E5FF] bg-[#00E5FF] text-[#000000]' : 'border-transparent text-[#FFFFFF] hover:border-[#00E5FF] hover:bg-[#090909]/35 hover:text-[#FFFFFF]'}`}>
-                <Icon className="h-4 w-4 shrink-0" /><span>{label}</span>
-              </button>
+          <nav aria-label="Primary views" className="space-y-1 text-xs">
+            {Array.from(new Set(navigation.map(n => n.category))).map((category) => (
+              <div key={category}>
+                <p className="px-2 py-1.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#FFFFFF]/60">
+                  {category}
+                </p>
+                <div className="space-y-0.5 mb-2">
+                  {navigation
+                    .filter((n) => n.category === category)
+                    .map(({ id, label, icon: Icon }) => (
+                      <button
+                        key={id}
+                        onClick={() => onToggleView(id)}
+                        className={`group flex w-full items-center gap-3 border-l-2 px-3 py-2 text-left font-mono transition-colors ${
+                          viewMode === id
+                            ? 'border-[#00E5FF] bg-[#00E5FF] text-[#000000]'
+                            : 'border-transparent text-[#FFFFFF] hover:border-[#00E5FF] hover:bg-[#090909]/35'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="text-xs">{label}</span>
+                      </button>
+                    ))}
+                </div>
+              </div>
             ))}
           </nav>
 

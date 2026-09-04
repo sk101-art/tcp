@@ -164,3 +164,133 @@ export function getROI(
   if (autoLoss === 0) return 0;
   return Math.round((manualLoss - autoLoss) / autoLoss * 100);
 }
+
+// Enhanced APIs for all 10 UI pages
+
+export interface IncidentWithImpact {
+  incident_id: string;
+  title: string;
+  service_type: string;
+  severity: string;
+  status: string;
+  start_time_utc: string;
+  duration_minutes: number;
+  impact?: IncidentImpact;
+}
+
+export async function fetchIncidentsWithImpact(
+  limit: number = 50,
+  offset: number = 0
+): Promise<IncidentWithImpact[] | null> {
+  try {
+    const response = await fetch(
+      `${API_BASE}/business/incidents-with-impact?limit=${limit}&offset=${offset}`
+    );
+    if (response.ok) {
+      const data = await response.json();
+      return data.incidents || null;
+    }
+    return null;
+  } catch (error) {
+    console.error('Error fetching incidents with impact:', error);
+    return null;
+  }
+}
+
+export interface ImpactTrend {
+  timestamp_utc: string;
+  average_burn_rate: number;
+  total_projected_savings: number;
+  incident_count: number;
+}
+
+export async function fetchImpactTrending(
+  timeRangeDays: number = 30
+): Promise<ImpactTrend[] | null> {
+  try {
+    const response = await fetch(
+      `${API_BASE}/business/impact-trending?days=${timeRangeDays}`
+    );
+    if (response.ok) {
+      const data = await response.json();
+      return data.trends || null;
+    }
+    return null;
+  } catch (error) {
+    console.error('Error fetching impact trending:', error);
+    return null;
+  }
+}
+
+export interface SLACompliance {
+  service_type: string;
+  target_sla_percent: number;
+  actual_uptime_percent: number;
+  compliance_status: 'COMPLIANT' | 'AT_RISK' | 'BREACHED';
+  incidents_this_period: number;
+  projected_recovery: string;
+}
+
+export async function fetchSLACompliance(): Promise<SLACompliance[] | null> {
+  try {
+    const response = await fetch(`${API_BASE}/business/sla-compliance`);
+    if (response.ok) {
+      const data = await response.json();
+      return data.compliance || null;
+    }
+    return null;
+  } catch (error) {
+    console.error('Error fetching SLA compliance:', error);
+    return null;
+  }
+}
+
+export interface ROIProjection {
+  scenario: string;
+  manual_loss_monthly: number;
+  auto_sre_loss_monthly: number;
+  projected_savings_monthly: number;
+  roi_percent: number;
+  confidence: number;
+}
+
+export async function fetchROIProjections(): Promise<ROIProjection[] | null> {
+  try {
+    const response = await fetch(`${API_BASE}/business/roi-projections`);
+    if (response.ok) {
+      const data = await response.json();
+      return data.projections || null;
+    }
+    return null;
+  } catch (error) {
+    console.error('Error fetching ROI projections:', error);
+    return null;
+  }
+}
+
+export interface MonthlySummary {
+  month_utc: string;
+  total_incidents: number;
+  total_savings_usd: number;
+  average_burn_rate: number;
+  average_confidence: number;
+  sre_hours_saved: number;
+}
+
+export async function fetchMonthlySummary(
+  monthsBack: number = 12
+): Promise<MonthlySummary[] | null> {
+  try {
+    const response = await fetch(
+      `${API_BASE}/business/monthly-summary?months=${monthsBack}`
+    );
+    if (response.ok) {
+      const data = await response.json();
+      return data.summary || null;
+    }
+    return null;
+  } catch (error) {
+    console.error('Error fetching monthly summary:', error);
+    return null;
+  }
+}

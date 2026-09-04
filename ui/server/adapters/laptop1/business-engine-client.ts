@@ -230,3 +230,205 @@ export async function healthCheck(): Promise<boolean> {
     return false;
   }
 }
+
+export interface IncidentWithImpact {
+  incident_id: string;
+  title: string;
+  service_type: string;
+  severity: string;
+  status: string;
+  start_time_utc: string;
+  duration_minutes: number;
+  impact?: ImpactCalculation;
+}
+
+export async function getIncidentsWithImpact(
+  limit: number = 50,
+  offset: number = 0
+): Promise<IncidentWithImpact[] | null> {
+  if (!BUSINESS_ENGINE_ENABLED) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(
+      `${BUSINESS_ENGINE_URL}/api/v1/incidents?limit=${limit}&offset=${offset}`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(BUSINESS_ENGINE_TIMEOUT),
+      }
+    );
+
+    if (!response.ok) {
+      console.warn(
+        `[BE-Client] Incidents fetch failed: ${response.status}`
+      );
+      return null;
+    }
+
+    const data = await response.json();
+    return data.incidents || [];
+  } catch (error) {
+    console.warn(`[BE-Client] Could not fetch incidents: ${error}`);
+    return null;
+  }
+}
+
+export interface ImpactTrend {
+  timestamp_utc: string;
+  average_burn_rate: number;
+  total_projected_savings: number;
+  incident_count: number;
+}
+
+export async function getImpactTrending(
+  timeRangeDays: number = 30
+): Promise<ImpactTrend[] | null> {
+  if (!BUSINESS_ENGINE_ENABLED) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(
+      `${BUSINESS_ENGINE_URL}/api/v1/impact/trending?days=${timeRangeDays}`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(BUSINESS_ENGINE_TIMEOUT),
+      }
+    );
+
+    if (!response.ok) {
+      console.warn(
+        `[BE-Client] Trending fetch failed: ${response.status}`
+      );
+      return null;
+    }
+
+    const data = await response.json();
+    return data.trends || [];
+  } catch (error) {
+    console.warn(`[BE-Client] Could not fetch impact trends: ${error}`);
+    return null;
+  }
+}
+
+export interface SLACompliance {
+  service_type: string;
+  target_sla_percent: number;
+  actual_uptime_percent: number;
+  compliance_status: "COMPLIANT" | "AT_RISK" | "BREACHED";
+  incidents_this_period: number;
+  projected_recovery: string;
+}
+
+export async function getSLACompliance(): Promise<SLACompliance[] | null> {
+  if (!BUSINESS_ENGINE_ENABLED) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(
+      `${BUSINESS_ENGINE_URL}/api/v1/sla/compliance`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(BUSINESS_ENGINE_TIMEOUT),
+      }
+    );
+
+    if (!response.ok) {
+      console.warn(
+        `[BE-Client] SLA compliance fetch failed: ${response.status}`
+      );
+      return null;
+    }
+
+    const data = await response.json();
+    return data.compliance || [];
+  } catch (error) {
+    console.warn(`[BE-Client] Could not fetch SLA compliance: ${error}`);
+    return null;
+  }
+}
+
+export interface ROIProjection {
+  scenario: string;
+  manual_loss_monthly: number;
+  auto_sre_loss_monthly: number;
+  projected_savings_monthly: number;
+  roi_percent: number;
+  confidence: number;
+}
+
+export async function getROIProjections(): Promise<ROIProjection[] | null> {
+  if (!BUSINESS_ENGINE_ENABLED) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(
+      `${BUSINESS_ENGINE_URL}/api/v1/impact/roi-projections`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(BUSINESS_ENGINE_TIMEOUT),
+      }
+    );
+
+    if (!response.ok) {
+      console.warn(
+        `[BE-Client] ROI projections fetch failed: ${response.status}`
+      );
+      return null;
+    }
+
+    const data = await response.json();
+    return data.projections || [];
+  } catch (error) {
+    console.warn(`[BE-Client] Could not fetch ROI projections: ${error}`);
+    return null;
+  }
+}
+
+export interface MonthlySummary {
+  month_utc: string;
+  total_incidents: number;
+  total_savings_usd: number;
+  average_burn_rate: number;
+  average_confidence: number;
+  sre_hours_saved: number;
+}
+
+export async function getMonthlySummary(
+  monthsBack: number = 12
+): Promise<MonthlySummary[] | null> {
+  if (!BUSINESS_ENGINE_ENABLED) {
+    return null;
+  }
+
+  try {
+    const response = await fetch(
+      `${BUSINESS_ENGINE_URL}/api/v1/impact/monthly-summary?months=${monthsBack}`,
+      {
+        method: "GET",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(BUSINESS_ENGINE_TIMEOUT),
+      }
+    );
+
+    if (!response.ok) {
+      console.warn(
+        `[BE-Client] Monthly summary fetch failed: ${response.status}`
+      );
+      return null;
+    }
+
+    const data = await response.json();
+    return data.summary || [];
+  } catch (error) {
+    console.warn(`[BE-Client] Could not fetch monthly summary: ${error}`);
+    return null;
+  }
+}

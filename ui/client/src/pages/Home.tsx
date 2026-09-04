@@ -6,6 +6,8 @@ import { ChatInputBar } from '../components/ChatInputBar';
 import { TopologyDashboard } from '../components/TopologyDashboard';
 import { SimulatorTab } from '../components/SimulatorTab';
 import { BusinessImpactTab } from '../components/BusinessImpactTab';
+import { MissionControlDashboard } from '../components/MissionControlDashboard';
+import { IncidentCenter } from '../components/IncidentCenter';
 import { AccountModal } from '../components/AccountModal';
 import { initialMessages, initialChatHistory } from '../data/mockData';
 import { ChatMessage } from '../types';
@@ -16,7 +18,20 @@ export default function Home() {
   const [chatHistory, setChatHistory] = useState(initialChatHistory);
   const [activeChatId, setActiveChatId] = useState('h1');
   const [isThinking, setIsThinking] = useState(false);
-  const [viewMode, setViewMode] = useState<'chat' | 'dashboard' | 'simulator' | 'business-impact'>('chat');
+  const [viewMode, setViewMode] = useState<
+    'chat' |
+    'mission-control' |
+    'incidents' |
+    'dashboard' |
+    'simulator' |
+    'business-impact' |
+    'infrastructure' |
+    'audit' |
+    'copilot' |
+    'learning' |
+    'policy' |
+    'reports'
+  >('mission-control');
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [userEmail, setUserEmail] = useState('sarah.jenkins.sre@gmail.com');
   const [isLoggedIn, setIsLoggedIn] = useState(true);
@@ -140,6 +155,72 @@ export default function Home() {
           {viewMode === 'business-impact' && (
             <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
               <BusinessImpactTab />
+            </div>
+          )}
+
+          {viewMode === 'mission-control' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <MissionControlDashboard />
+            </div>
+          )}
+
+          {viewMode === 'incidents' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <IncidentCenter />
+            </div>
+          )}
+
+          {viewMode === 'infrastructure' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <div className="p-6 text-center text-zinc-400">
+                <p className="text-lg font-semibold mb-2">Infrastructure Monitoring</p>
+                <p className="text-sm">Coming soon - Real-time topology and resource visualization</p>
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'audit' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <div className="p-6 text-center text-zinc-400">
+                <p className="text-lg font-semibold mb-2">Audit Logs</p>
+                <p className="text-sm">Coming soon - Compliance and action history tracking</p>
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'copilot' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <div className="p-6 text-center text-zinc-400">
+                <p className="text-lg font-semibold mb-2">AI Copilot</p>
+                <p className="text-sm">Coming soon - Interactive incident diagnosis assistant</p>
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'learning' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <div className="p-6 text-center text-zinc-400">
+                <p className="text-lg font-semibold mb-2">Learning & ML Models</p>
+                <p className="text-sm">Coming soon - Model performance and continuous learning metrics</p>
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'policy' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <div className="p-6 text-center text-zinc-400">
+                <p className="text-lg font-semibold mb-2">Policy Management</p>
+                <p className="text-sm">Coming soon - Auto-remediation rules and safety gates</p>
+              </div>
+            </div>
+          )}
+
+          {viewMode === 'reports' && (
+            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
+              <div className="p-6 text-center text-zinc-400">
+                <p className="text-lg font-semibold mb-2">Reports & Analytics</p>
+                <p className="text-sm">Coming soon - Executive reporting and KPI tracking</p>
+              </div>
             </div>
           )}
         </main>
