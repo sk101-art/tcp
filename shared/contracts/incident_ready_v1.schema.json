@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "IncidentReadyV1",
+  "description": "Outbound transport event schema for Laptop1 incident dataset readiness",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_type",
+    "event_id",
+    "correlation_id",
+    "incident_id",
+    "source",
+    "transport",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0"
+    },
+    "event_type": {
+      "type": "string",
+      "const": "autosre.incident.ready"
+    },
+    "event_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "correlation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "incident_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "engine",
+        "dataset_version",
+        "git_sha",
+        "generated_at"
+      ],
+      "properties": {
+        "engine": {
+          "type": "string",
+          "const": "laptop1"
+        },
+        "dataset_version": {
+          "type": ["string", "null"]
+        },
+        "git_sha": {
+          "type": ["string", "null"]
+        },
+        "generated_at": {
+          "type": ["string", "null"]
+        }
+      },
+      "additionalProperties": false
+    },
+    "transport": {
+      "type": "object",
+      "required": [
+        "sent_at",
+        "payload_sha256"
+      ],
+      "properties": {
+        "sent_at": {
+          "type": "string",
+          "minLength": 1
+        },
+        "payload_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "payload": {
+      "type": "object",
+      "required": [
+        "system_context",
+        "incident_event",
+        "infrastructure_topology",
+        "service_health_status",
+        "telemetry_evidence",
+        "injected_chaos_context"
+      ],
+      "properties": {
+        "system_context": {
+          "type": "object"
+        },
+        "incident_event": {
+          "type": "object",
+          "required": [
+            "incident_id"
+          ],
+          "properties": {
+            "incident_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "infrastructure_topology": {
+          "type": "object"
+        },
+        "service_health_status": {
+          "type": "object"
+        },
+        "telemetry_evidence": {
+          "type": "object"
+        },
+        "injected_chaos_context": {
+          "type": "object"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}
