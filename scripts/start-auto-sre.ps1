@@ -15,9 +15,11 @@ $StatusRoot = Join-Path $RuntimeRoot "status_bar"
 $StatusScript = Join-Path $PSScriptRoot "status-sync.ps1"
 $ExpectedLaptop1Commit = "cffb15e2b6e30e834bbb5c84eb355e42c99f9094"
 $Phase1ProcessFile = Join-Path $StateRoot "phase1-processes.json"
+$ResultConsumerPidFile = Join-Path $StateRoot "result-consumer.pid"
 $StatusPidFile = Join-Path $StateRoot "status-sync.pid"
 $StartedPhase1Processes = @()
 $StatusProcess = $null
+$ResultConsumerProcess = $null
 $CollectorScripts = @("continuous_telemetry.py", "frontend_data_sync.py", "monitor_ram.py")
 
 New-Item -ItemType Directory -Force -Path $StateRoot, $LogRoot | Out-Null
@@ -284,6 +286,32 @@ try {
         Write-Host "      Existing tracked collectors are healthy; duplicates were not started." -ForegroundColor DarkGray
     }
 
+    Write-Host "[6.5/8] Starting Laptop1 Phase34 Result Consumer (awaits Laptop2 pipeline completion)..." -ForegroundColor Yellow
+    $ExistingResultConsumerHealthy = $false
+    if (Test-Path $ResultConsumerPidFile) {
+        [int]$ExistingResultConsumerPid = 0
+        if ([int]::TryParse((Get-Content $ResultConsumerPidFile -Raw).Trim(), [ref]$ExistingResultConsumerPid)) {
+            $ExistingResultProcess = Get-CimInstance Win32_Process -Filter "ProcessId=$ExistingResultConsumerPid" -ErrorAction SilentlyContinue
+            if ($ExistingResultProcess -and $ExistingResultProcess.CommandLine -match "laptop1_result_consumer\.py") {
+                $ExistingResultConsumerHealthy = $true
+                Write-Host "      Existing result consumer (PID $ExistingResultConsumerPid) is healthy; reusing." -ForegroundColor DarkGray
+            }
+        }
+    }
+    if (-not $ExistingResultConsumerHealthy) {
+        $ResultConsumerProcess = Start-Process -FilePath (Join-Path $Laptop1Root ".venv-phase1\Scripts\python.exe") `
+            -ArgumentList @("scripts/laptop1_result_consumer.py") `
+            -WorkingDirectory $ParentRoot -WindowStyle Hidden -PassThru `
+            -RedirectStandardOutput (Join-Path $LogRoot "result-consumer.log") `
+            -RedirectStandardError (Join-Path $LogRoot "result-consumer.err")
+        Start-Sleep -Milliseconds 500
+        if ($ResultConsumerProcess.HasExited) {
+            throw "laptop1_result_consumer.py exited during startup; inspect runtime/logs/result-consumer.err"
+        }
+        $ResultConsumerProcess.Id | Set-Content $ResultConsumerPidFile -Encoding UTF8
+        Write-Host "      Result consumer started (PID $($ResultConsumerProcess.Id))" -ForegroundColor Green
+    }
+
     if (-not $SkipPhase1Run) {
         Write-Host "[7/8] Running Phase 1 once; its notifier will trigger frozen Phase 2..." -ForegroundColor Yellow
         Push-Location $Laptop1Root
@@ -330,6 +358,9 @@ try {
         if (Test-PidIdentity ([int]$Entry.pid) ([string]$Entry.script)) {
             Stop-Process -Id ([int]$Entry.pid) -Force -ErrorAction SilentlyContinue
         }
+    }
+    if ($ResultConsumerProcess -and -not $ResultConsumerProcess.HasExited) {
+        Stop-Process -Id $ResultConsumerProcess.Id -Force -ErrorAction SilentlyContinue
     }
     if ($StartedPhase1Processes.Count -gt 0) { Remove-Item $Phase1ProcessFile -Force -ErrorAction SilentlyContinue }
     if ($StatusProcess -and -not $StatusProcess.HasExited) {

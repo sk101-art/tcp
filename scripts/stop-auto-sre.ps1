@@ -7,6 +7,7 @@ $StateRoot = Join-Path $ParentRoot "runtime\state"
 $StatusPidFile = Join-Path $StateRoot "status-sync.pid"
 $StatusStopFile = Join-Path $StateRoot "status-sync.stop"
 $Phase1ProcessFile = Join-Path $StateRoot "phase1-processes.json"
+$ResultConsumerPidFile = Join-Path $StateRoot "result-consumer.pid"
 $CollectorScripts = @("continuous_telemetry.py", "frontend_data_sync.py", "monitor_ram.py")
 $HadErrors = $false
 
@@ -133,6 +134,15 @@ if (Test-Path (Join-Path $Laptop1Root "stop-laptop1-integration.ps1")) {
     if ($LASTEXITCODE -ne 0) {
         $HadErrors = $true
         Write-Host "[-] Laptop 1 integration stop reported exit $LASTEXITCODE." -ForegroundColor Red
+    }
+}
+
+if (Test-Path $ResultConsumerPidFile) {
+    [int]$ResultConsumerPid = 0
+    if ([int]::TryParse((Get-Content $ResultConsumerPidFile -Raw).Trim(), [ref]$ResultConsumerPid)) {
+        if (-not (Stop-TrackedProcess $ResultConsumerPid "laptop1_result_consumer.py" "Result Consumer")) {
+            $HadErrors = $true
+        }
     }
 }
 
