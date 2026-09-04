@@ -74,6 +74,31 @@ class TransportStateStore:
         finally:
             conn.close()
 
+    def get_published_record_by_event_id(self, event_id: str) -> dict[str, Any] | None:
+        """Fetch recorded metadata for event_id (parent_event_id) if present."""
+        conn = sqlite3.connect(str(self.db_path))
+        try:
+            cursor = conn.execute(
+                """
+                SELECT incident_id, payload_hash, event_id, correlation_id, published_at, status
+                FROM published_events WHERE event_id = ?
+                """,
+                (event_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            return {
+                "incident_id": row[0],
+                "payload_hash": row[1],
+                "event_id": row[2],
+                "correlation_id": row[3],
+                "published_at": row[4],
+                "status": row[5],
+            }
+        finally:
+            conn.close()
+
     def record_published(
         self,
         incident_id: str,
