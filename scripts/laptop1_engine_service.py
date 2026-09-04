@@ -274,6 +274,81 @@ class Laptop1EngineService:
             self.cooldown_expires_at = time.time() + self.chaos_cooldown
             return False
 
+    def handle_terminal_event(self, subject: str, data: Dict[str, Any]) -> bool:
+        """Process terminal pipeline event with strict correlation isolation.
+
+        A terminal event may mutate Laptop1 engine state ONLY IF:
+          - self.active_correlation_id is non-empty
+          - event correlation_id is non-empty
+          - event correlation_id == self.active_correlation_id
+          - if self.active_root_event_id is set and event root_event_id is present, they must match
+
+        Returns True if the event matched the active correlation and mutated engine state; False otherwise.
+        """
+        if subject not in ("autosre.pipeline.completed.v1", "autosre.pipeline.failed.v1"):
+            return False
+
+        lineage = data.get("payload", {}).get("lineage_metadata") or {}
+        corr_id = data.get("correlation_id") or lineage.get("correlation_id")
+        root_id = data.get("root_event_id") or lineage.get("root_event_id")
+
+        logger.info(f"Received terminal pipeline event '{subject}' for correlation '{corr_id}'")
+
+        if not self.active_correlation_id:
+            logger.info(
+                f"Ignoring terminal event '{subject}' for correlation '{corr_id}': "
+                f"no active correlation in engine service."
+            )
+            return False
+
+        if not corr_id:
+            logger.info(
+                f"Ignoring terminal event '{subject}': missing correlation_id "
+                f"(active correlation is '{self.active_correlation_id}')."
+            )
+            return False
+
+        if corr_id != self.active_correlation_id:
+            logger.info(
+                f"Ignoring terminal event '{subject}' for correlation '{corr_id}': "
+                f"does not match active correlation '{self.active_correlation_id}'."
+            )
+            return False
+
+        if self.active_root_event_id and root_id and root_id != self.active_root_event_id:
+            logger.info(
+                f"Ignoring terminal event '{subject}' for correlation '{corr_id}': "
+                f"root_event_id '{root_id}' does not match active root_event_id '{self.active_root_event_id}'."
+            )
+            return False
+
+        if self.state not in ("WAITING_FOR_RESULT", "PUBLISHED", "READY_FOR_LAPTOP2"):
+            logger.info(
+                f"Ignoring terminal event '{subject}' for correlation '{corr_id}': "
+                f"engine service state '{self.state}' is not waiting for result."
+            )
+            return False
+
+        # All strict correlation isolation guards passed
+        self.last_completed_correlation_id = corr_id
+        self.last_completed_report = str(
+            PROJECT_ROOT / "runtime" / "final_reports" / (corr_id or "latest") / "final_autosre_report.json"
+        )
+        self.active_correlation_id = None
+        self.active_root_event_id = None
+        self.active_incident_id = None
+
+        if subject == "autosre.pipeline.completed.v1":
+            self.run_registry.update_terminal_status(corr_id, "COMPLETED", terminal_event_id=data.get("event_id"))
+            self.transition_to("COMPLETED", phase="pipeline_completed")
+        else:
+            self.run_registry.update_terminal_status(corr_id, "FAILED", terminal_event_id=data.get("event_id"))
+            self.transition_to("FAILED", phase="pipeline_failed", error=data.get("payload", {}).get("error"))
+
+        self.cooldown_expires_at = time.time() + self.chaos_cooldown
+        self.transition_to("COOLDOWN", phase="cooldown")
+        return True
+
     async def listen_for_completion(self) -> None:
         """Subscribe to terminal pipeline events to transition engine state."""
         if not self.js:
@@ -287,29 +362,8 @@ class Laptop1EngineService:
                     subject = msg.subject
 
                     if subject in ("autosre.pipeline.completed.v1", "autosre.pipeline.failed.v1"):
-                        lineage = data.get("payload", {}).get("lineage_metadata") or {}
-                        corr_id = data.get("correlation_id") or lineage.get("correlation_id")
-                        root_id = data.get("root_event_id") or lineage.get("root_event_id")
-
-                        logger.info(f"Received terminal pipeline event '{subject}' for correlation '{corr_id}'")
-
-                        if self.state in ("WAITING_FOR_RESULT", "PUBLISHED", "READY_FOR_LAPTOP2"):
-                            self.last_completed_correlation_id = corr_id
-                            self.last_completed_report = str(PROJECT_ROOT / "runtime" / "final_reports" / (corr_id or "latest") / "final_autosre_report.json")
-                            self.active_correlation_id = None
-                            self.active_root_event_id = None
-                            self.active_incident_id = None
-
-                            if subject == "autosre.pipeline.completed.v1":
-                                self.run_registry.update_terminal_status(corr_id, "COMPLETED", terminal_event_id=data.get("event_id"))
-                                self.transition_to("COMPLETED", phase="pipeline_completed")
-                            else:
-                                self.run_registry.update_terminal_status(corr_id, "FAILED", terminal_event_id=data.get("event_id"))
-                                self.transition_to("FAILED", phase="pipeline_failed", error=data.get("payload", {}).get("error"))
-
-                            # Transition to COOLDOWN
-                            self.cooldown_expires_at = time.time() + self.chaos_cooldown
-                            self.transition_to("COOLDOWN", phase="cooldown")
+                        handled = self.handle_terminal_event(subject, data)
+                        if handled:
                             await asyncio.sleep(self.chaos_cooldown)
                             self.transition_to("IDLE", phase="idle")
                 except Exception as ex:
