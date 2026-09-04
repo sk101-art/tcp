@@ -10,7 +10,7 @@ from nats.js.errors import NotFoundError
 from nats.js.api import PubAck
 
 
-DEFAULT_NATS_URL = "nats://127.0.0.1:4222"
+DEFAULT_NATS_URL = "nats://172.51.154.253:4222"
 DEFAULT_SUBJECT = "autosre.incident.ready.v1"
 DEFAULT_STREAM = "AUTOSRE"
 DEFAULT_PHASE34_COMPLETED_SUBJECT = "autosre.phase34.completed.v1"
@@ -56,6 +56,7 @@ class NatsTransportClient:
         event_id: str,
         payload_bytes: bytes,
         publish_timeout: float = 5.0,
+        subject: str | None = None,
     ) -> PubAck:
         """Publish canonical event bytes to NATS JetStream.
         
@@ -65,10 +66,11 @@ class NatsTransportClient:
         if not self.js:
             raise NatsPublishError("NATS JetStream client is not connected")
         
+        target_subject = subject or self.subject
         headers = {"Nats-Msg-Id": event_id}
         try:
             ack: PubAck = await self.js.publish(
-                self.subject,
+                target_subject,
                 payload_bytes,
                 headers=headers,
                 timeout=publish_timeout,

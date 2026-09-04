@@ -20,6 +20,7 @@ SCHEMA_PATH = Path(__file__).resolve().parent.parent.parent / "shared" / "contra
 
 
 def make_valid_phase34_result_event(
+    root_event_id: str = "evt_00000000000000000000000000000001",
     parent_event_id: str = "evt_70cbb2cc70b04630ae49698d7fac19f7",
     correlation_id: str = "corr_2e1ea3d8df5345dcb3b15f623c51e827",
     incident_id: str = "order-service_51",
@@ -32,6 +33,7 @@ def make_valid_phase34_result_event(
         "event_id": f"evt_{uuid.uuid4().hex}",
         "event_type": "autosre.phase34.completed",
         "incident_id": incident_id,
+        "root_event_id": root_event_id,
         "parent_event_id": parent_event_id,
         "correlation_id": correlation_id,
         "created_at": "2026-09-04T08:00:00Z",

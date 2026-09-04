@@ -11,6 +11,45 @@ async function startServer() {
   const app = express();
   const server = createServer(app);
 
+  // Proxy control engine endpoints to Python API on port 8100
+  app.use(express.json());
+  app.use(["/api/engine", "/api/runs"], async (req, res, next) => {
+    const targetUrl = `http://127.0.0.1:8100${req.originalUrl}`;
+    try {
+      const isStream = req.originalUrl.includes("/stream");
+      const fetchOpts: RequestInit = {
+        method: req.method,
+        headers: { "Content-Type": req.headers["content-type"] || "application/json" },
+      };
+      if (["POST", "PUT", "PATCH"].includes(req.method) && req.body && Object.keys(req.body).length > 0) {
+        fetchOpts.body = JSON.stringify(req.body);
+      }
+
+      const response = await fetch(targetUrl, fetchOpts);
+      res.status(response.status);
+      response.headers.forEach((val, key) => res.setHeader(key, val));
+
+      if (isStream && response.body) {
+        // Stream SSE response
+        const reader = response.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(Buffer.from(value));
+        }
+        res.end();
+        return;
+      }
+
+      const data = await response.arrayBuffer();
+      res.send(Buffer.from(data));
+    } catch (err) {
+      if (!res.headersSent) {
+        res.status(502).json({ error: "Engine API server unreachable on port 8100", detail: String(err) });
+      }
+    }
+  });
+
   app.use("/api/laptop1", laptop1Adapter);
   app.use("/api", domainRouter);
 

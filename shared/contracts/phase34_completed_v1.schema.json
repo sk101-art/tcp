@@ -7,6 +7,7 @@
     "event_id",
     "event_type",
     "incident_id",
+    "root_event_id",
     "parent_event_id",
     "correlation_id",
     "created_at",
@@ -34,6 +35,10 @@
     "incident_id": {
       "type": "string",
       "minLength": 1
+    },
+    "root_event_id": {
+      "type": "string",
+      "pattern": "^evt_[a-f0-9]{32}$"
     },
     "parent_event_id": {
       "type": "string",
