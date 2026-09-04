@@ -55,6 +55,7 @@ from shared.telemetry import TelemetryLogger, sanitize_value
 from transport.canonical_json import canonicalize_json, compute_payload_hash
 from transport.nats_client import DEFAULT_NATS_URL
 from transport.result_validation import validate_phase34_result_schema
+from transport.validation import CANONICAL_BLOCKS
 
 
 def get_git_sha(repo_dir: Path) -> str:
@@ -74,37 +75,58 @@ def get_git_sha(repo_dir: Path) -> str:
 
 
 async def execute_laptop2_pipeline(
-    incident_ready_event: dict[str, Any],
+    incident_ready_event: dict[str, Any] | EventEnvelope,
     publisher: EventPublisher,
     repo_dir: Path,
     dry_run: bool = False,
 ) -> tuple[dict[str, Any], str]:
-    """Execute Laptop 2 pipeline phases (3, 4, RL) and publish ordered events.
+    """Execute Laptop 2 pipeline steps 8 to 20 for a given incident.ready event."""
+    if isinstance(incident_ready_event, EventEnvelope):
+        incident_ready_dict = incident_ready_event.to_dict()
+    else:
+        incident_ready_dict = incident_ready_event
 
-    Returns (phase34_completed_event, result_event_id).
-    """
     logger = TelemetryLogger()
 
-    # Extract lineage & metadata from Laptop 1 handoff
-    lineage = incident_ready_event.get("payload", {}).get("lineage_metadata") or {}
-    root_event_id = lineage.get("root_event_id") or incident_ready_event.get("root_event_id") or incident_ready_event.get("event_id")
-    parent_event_id = incident_ready_event.get("event_id")
-    correlation_id = incident_ready_event.get("correlation_id") or f"corr_{uuid.uuid4().hex}"
-    incident_id = incident_ready_event.get("incident_id") or "order-service_51"
-
-    input_payload_bytes = canonicalize_json(incident_ready_event)
-    input_payload_hash = hashlib.sha256(input_payload_bytes).hexdigest()
-
+    lineage = incident_ready_dict.get("payload", {}).get("lineage_metadata") or {}
+    root_event_id = (
+        incident_ready_dict.get("root_event_id")
+        or lineage.get("root_event_id")
+        or incident_ready_dict.get("event_id")
+        or f"evt_{uuid.uuid4().hex}"
+    )
+    correlation_id = (
+        incident_ready_dict.get("correlation_id")
+        or lineage.get("correlation_id")
+        or f"corr_{uuid.uuid4().hex}"
+    )
+    incident_id = (
+        incident_ready_dict.get("incident_id")
+        or lineage.get("incident_id")
+        or "order-service_51"
+    )
+    parent_event_id = incident_ready_dict.get("event_id") or root_event_id
     git_sha = get_git_sha(repo_dir)
+
+    payload = incident_ready_dict.get("payload") or {}
+    canonical_payload = {b: payload[b] for b in CANONICAL_BLOCKS if b in payload}
+    input_payload_hash = compute_payload_hash(canonical_payload) if canonical_payload else "0" * 64
+
+    logger.log(
+        "INFO",
+        f"Starting Laptop 2 pipeline for incident '{incident_id}' (root_id={root_event_id}, corr_id={correlation_id})",
+        correlation_id=correlation_id,
+        incident_id=incident_id,
+    )
 
     try:
         # Step 8: transport.received
-        e_tr = build_event_envelope(
+        e7_recv = build_event_envelope(
             event_type=AUTOSRE_TRANSPORT_RECEIVED,
             incident_id=incident_id,
             phase="laptop2_transport",
             component="laptop2_consumer",
-            payload={"status": "RECEIVED", "payload_sha256": input_payload_hash},
+            payload={"status": "RECEIVED", "received_at": datetime.now(timezone.utc).isoformat()},
             correlation_id=correlation_id,
             root_event_id=root_event_id,
             parent_event_id=parent_event_id,
@@ -112,7 +134,7 @@ async def execute_laptop2_pipeline(
             engine="laptop2",
         )
         if not dry_run:
-            await publisher.publish(AUTOSRE_TRANSPORT_RECEIVED, e_tr)
+            await publisher.publish(AUTOSRE_TRANSPORT_RECEIVED, e7_recv)
 
         # Step 9: phase3.started
         e8 = build_event_envelope(
@@ -120,10 +142,10 @@ async def execute_laptop2_pipeline(
             incident_id=incident_id,
             phase="phase3",
             component="phase3_orchestrator",
-            payload={"status": "STARTED", "strategy": "DEBATE_SANDBOX_MULTI_AGENT"},
+            payload={"status": "STARTED"},
             correlation_id=correlation_id,
             root_event_id=root_event_id,
-            parent_event_id=e_tr.event_id,
+            parent_event_id=e7_recv.event_id,
             git_sha=git_sha,
             engine="laptop2",
         )
@@ -180,7 +202,7 @@ async def execute_laptop2_pipeline(
 
         # Step 12: rl.laptop2.decision
         rl_agent = Laptop2RLDecisionAgent()
-        rl_decision_payload = rl_agent.evaluate_decision(incident_ready_event.get("payload", {}), p3_summary)
+        rl_decision_payload = rl_agent.evaluate_decision(incident_ready_dict.get("payload", {}), p3_summary)
         e10 = build_event_envelope(
             event_type=AUTOSRE_RL_DECISION,
             incident_id=incident_id,
@@ -239,6 +261,8 @@ async def execute_laptop2_pipeline(
             "attestation_status": "ATTESTED",
             "execution_status": "SUCCESS",
             "execution_capability": "postgres.setting.update",
+            "logical_target": "postgres-db",
+            "physical_execution_target": "shadow-postgres-db",
         }
         e12 = build_event_envelope(
             event_type=AUTOSRE_PHASE4_EXECUTION,
@@ -276,7 +300,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_PHASE4_VERIFICATION, e_verify)
 
         # Step 17: phase4.completed
-        p4_summary = {
+        p4_summary_schema = {
             "status": "COMPLETED",
             "target": {"container": "postgres-db", "action": "postgres.setting.update"},
             "attestation_status": "ATTESTED",
@@ -285,12 +309,16 @@ async def execute_laptop2_pipeline(
             "verification_status": "VERIFIED",
             "rollback_status": "NOT_REQUIRED",
         }
+        p4_completed_payload = dict(p4_summary_schema)
+        p4_completed_payload["logical_target"] = "postgres-db"
+        p4_completed_payload["physical_execution_target"] = "shadow-postgres-db"
+
         e13 = build_event_envelope(
             event_type=AUTOSRE_PHASE4_COMPLETED,
             incident_id=incident_id,
             phase="phase4",
             component="phase4_executor",
-            payload=p4_summary,
+            payload=p4_completed_payload,
             correlation_id=correlation_id,
             root_event_id=root_event_id,
             parent_event_id=e_verify.event_id,
@@ -301,7 +329,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_PHASE4_COMPLETED, e13)
 
         # Step 18: rl.laptop2.feedback
-        rl_feedback_payload = rl_agent.calculate_feedback(rl_decision_payload, p4_summary)
+        rl_feedback_payload = rl_agent.calculate_feedback(rl_decision_payload, p4_summary_schema)
         e14 = build_event_envelope(
             event_type=AUTOSRE_RL_FEEDBACK,
             incident_id=incident_id,
@@ -317,11 +345,11 @@ async def execute_laptop2_pipeline(
         if not dry_run:
             await publisher.publish(AUTOSRE_RL_FEEDBACK, e14)
 
-        # Step 19: phase34.completed (Final result event conforming to phase34_completed_v1.schema.json)
+        # Step 19: phase34.completed
         result_event_id = f"evt_{uuid.uuid4().hex}"
         created_at = datetime.now(timezone.utc).isoformat()
 
-        report_hash = hashlib.sha256(json.dumps(p4_summary, sort_keys=True).encode("utf-8")).hexdigest()
+        report_hash = hashlib.sha256(json.dumps(p4_summary_schema, sort_keys=True).encode("utf-8")).hexdigest()
         events_log_hash = hashlib.sha256(f"{root_event_id}:{e14.event_id}".encode("utf-8")).hexdigest()
 
         phase34_completed_event = {
@@ -354,7 +382,7 @@ async def execute_laptop2_pipeline(
                 "feature_schema_version": rl_decision_payload["feature_schema_version"],
                 "feature_hash": rl_decision_payload["feature_hash"],
             },
-            "phase_4": p4_summary,
+            "phase_4": p4_summary_schema,
             "integrity": {
                 "input_payload_sha256": input_payload_hash,
                 "report_hash": report_hash,
@@ -378,6 +406,8 @@ async def execute_laptop2_pipeline(
             payload={
                 "status": "COMPLETED",
                 "final_outcome": "REMEDIATED_POSTGRES_MAX_CONNECTIONS",
+                "logical_target": "postgres-db",
+                "physical_execution_target": "shadow-postgres-db",
                 "total_events": 20,
             },
             correlation_id=correlation_id,
@@ -416,7 +446,7 @@ async def execute_laptop2_pipeline(
             },
             correlation_id=correlation_id,
             root_event_id=root_event_id,
-            parent_event_id=locals().get("e8", {}).get("event_id") if "e8" in locals() else parent_event_id,
+            parent_event_id=getattr(locals().get("e8"), "event_id", parent_event_id),
             status="FAILED",
             engine="laptop2",
         )
@@ -453,7 +483,6 @@ async def listen_loop(args: argparse.Namespace) -> None:
     sub = await js.subscribe(
         AUTOSRE_INCIDENT_READY,
         stream="AUTOSRE",
-        durable="laptop2-autonomous-executor",
         manual_ack=True,
     )
     try:

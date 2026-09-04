@@ -1,4 +1,4 @@
-"""Unit tests for FinalReportAssembler idempotency, latest.json ordering, and target resolution."""
+"""Unit tests for FinalReportAssembler idempotency, latest.json ordering, target resolution, and registry admission."""
 from __future__ import annotations
 
 import json
@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.final_report_assembler import FinalReportAssembler
+from shared.run_registry import RunRegistry
 
 
 def make_sample_event(
@@ -28,13 +29,18 @@ def make_sample_event(
 
 
 def test_historical_replay_does_not_replace_newer_latest(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    registry.register_run("corr_newer", "order-service_51")
+    registry.register_run("corr_older", "order-service_51")
+
     with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
         "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
     ):
         (tmp_path / "run_state").mkdir(parents=True, exist_ok=True)
         (tmp_path / "final_reports").mkdir(parents=True, exist_ok=True)
 
-        assembler = FinalReportAssembler(nats_url="nats://fake:4222")
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
 
         # 1. Process NEWER run (seq=500, ts=14:00)
         e_new = make_sample_event(
@@ -71,13 +77,18 @@ def test_historical_replay_does_not_replace_newer_latest(tmp_path: Path) -> None
 
 
 def test_newer_terminal_event_replaces_latest(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    registry.register_run("corr_1", "order-service_51")
+    registry.register_run("corr_2", "order-service_51")
+
     with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
         "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
     ):
         (tmp_path / "run_state").mkdir(parents=True, exist_ok=True)
         (tmp_path / "final_reports").mkdir(parents=True, exist_ok=True)
 
-        assembler = FinalReportAssembler(nats_url="nats://fake:4222")
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
 
         # 1. First run
         e1 = make_sample_event("autosre.pipeline.completed.v1", event_id="e1", correlation_id="corr_1")
@@ -93,13 +104,17 @@ def test_newer_terminal_event_replaces_latest(tmp_path: Path) -> None:
 
 
 def test_duplicate_terminal_does_not_change_latest(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    registry.register_run("corr_1", "order-service_51")
+
     with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
         "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
     ):
         (tmp_path / "run_state").mkdir(parents=True, exist_ok=True)
         (tmp_path / "final_reports").mkdir(parents=True, exist_ok=True)
 
-        assembler = FinalReportAssembler(nats_url="nats://fake:4222")
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
 
         e1 = make_sample_event("autosre.pipeline.completed.v1", event_id="e1", correlation_id="corr_1")
         status1, _ = assembler.process_event("autosre.pipeline.completed.v1", e1, jetstream_seq=100)
@@ -111,13 +126,18 @@ def test_duplicate_terminal_does_not_change_latest(tmp_path: Path) -> None:
 
 
 def test_terminal_order_uses_stream_sequence_when_available(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    registry.register_run("corr_A", "order-service_51")
+    registry.register_run("corr_B", "order-service_51")
+
     with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
         "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
     ):
         (tmp_path / "run_state").mkdir(parents=True, exist_ok=True)
         (tmp_path / "final_reports").mkdir(parents=True, exist_ok=True)
 
-        assembler = FinalReportAssembler(nats_url="nats://fake:4222")
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
 
         # Run A: timestamp=12:00, seq=300
         eA = make_sample_event("autosre.pipeline.completed.v1", event_id="eA", correlation_id="corr_A", created_at="2026-09-04T12:00:00.000Z")
@@ -133,14 +153,18 @@ def test_terminal_order_uses_stream_sequence_when_available(tmp_path: Path) -> N
 
 
 def test_logical_target_not_promoted_to_physical_target(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    corr_id = "corr_target_test"
+    registry.register_run(corr_id, "order-service_51")
+
     with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
         "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
     ):
         (tmp_path / "run_state").mkdir(parents=True, exist_ok=True)
         (tmp_path / "final_reports").mkdir(parents=True, exist_ok=True)
 
-        assembler = FinalReportAssembler(nats_url="nats://fake:4222")
-        corr_id = "corr_target_test"
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
 
         # Phase 3 intent specifies logical_target = "postgres-db"
         e_p3 = make_sample_event(
@@ -168,14 +192,18 @@ def test_logical_target_not_promoted_to_physical_target(tmp_path: Path) -> None:
 
 
 def test_authoritative_shadow_target_preserved(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    corr_id = "corr_shadow_test"
+    registry.register_run(corr_id, "order-service_51")
+
     with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
         "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
     ):
         (tmp_path / "run_state").mkdir(parents=True, exist_ok=True)
         (tmp_path / "final_reports").mkdir(parents=True, exist_ok=True)
 
-        assembler = FinalReportAssembler(nats_url="nats://fake:4222")
-        corr_id = "corr_shadow_test"
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
 
         e_p4 = make_sample_event(
             "autosre.phase4.execution.v1",
@@ -192,16 +220,111 @@ def test_authoritative_shadow_target_preserved(tmp_path: Path) -> None:
 
 
 def test_missing_physical_target_is_null(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    corr_id = "corr_null_target_test"
+    registry.register_run(corr_id, "order-service_51")
+
     with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
         "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
     ):
         (tmp_path / "run_state").mkdir(parents=True, exist_ok=True)
         (tmp_path / "final_reports").mkdir(parents=True, exist_ok=True)
 
-        assembler = FinalReportAssembler(nats_url="nats://fake:4222")
-        corr_id = "corr_null_target_test"
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
 
         e_term = make_sample_event("autosre.pipeline.completed.v1", event_id="e_term", correlation_id=corr_id)
         _, report = assembler.process_event("autosre.pipeline.completed.v1", e_term)
 
         assert report["phase_4"]["physical_execution_target"] is None
+
+
+def test_phase4_completed_propagates_physical_execution_target(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    corr_id = "corr_phase4_comp_target"
+    registry.register_run(corr_id, "order-service_51")
+
+    with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
+        "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
+    ):
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
+
+        e_p4_comp = make_sample_event(
+            "autosre.phase4.completed.v1",
+            event_id="e_p4_comp",
+            correlation_id=corr_id,
+            payload={
+                "logical_target": "postgres-db",
+                "physical_execution_target": "shadow-postgres-db",
+                "rollback_status": "NOT_REQUIRED",
+            },
+        )
+        assembler.process_event("autosre.phase4.completed.v1", e_p4_comp)
+
+        e_term = make_sample_event("autosre.pipeline.completed.v1", event_id="e_term", correlation_id=corr_id)
+        _, report = assembler.process_event("autosre.pipeline.completed.v1", e_term)
+
+        assert report["phase_4"]["logical_target"] == "postgres-db"
+        assert report["phase_4"]["physical_execution_target"] == "shadow-postgres-db"
+
+
+def test_pipeline_completed_propagates_physical_execution_target(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    corr_id = "corr_pipe_comp_target"
+    registry.register_run(corr_id, "order-service_51")
+
+    with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
+        "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
+    ):
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
+
+        e_term = make_sample_event(
+            "autosre.pipeline.completed.v1",
+            event_id="e_term",
+            correlation_id=corr_id,
+            payload={
+                "logical_target": "postgres-db",
+                "physical_execution_target": "shadow-postgres-db",
+                "final_outcome": "REMEDIATED",
+            },
+        )
+        _, report = assembler.process_event("autosre.pipeline.completed.v1", e_term)
+
+        assert report["phase_4"]["logical_target"] == "postgres-db"
+        assert report["phase_4"]["physical_execution_target"] == "shadow-postgres-db"
+
+
+def test_null_later_event_does_not_erase_authoritative_physical_target(tmp_path: Path) -> None:
+    reg_file = tmp_path / "engine" / "run_registry.json"
+    registry = RunRegistry(reg_file)
+    corr_id = "corr_target_no_erase"
+    registry.register_run(corr_id, "order-service_51")
+
+    with patch("scripts.final_report_assembler.RUN_STATE_DIR", tmp_path / "run_state"), patch(
+        "scripts.final_report_assembler.FINAL_REPORTS_DIR", tmp_path / "final_reports"
+    ):
+        assembler = FinalReportAssembler(nats_url="nats://fake:4222", registry_file=reg_file)
+
+        e_p4_comp = make_sample_event(
+            "autosre.phase4.completed.v1",
+            event_id="e_p4_comp",
+            correlation_id=corr_id,
+            payload={
+                "logical_target": "postgres-db",
+                "physical_execution_target": "shadow-postgres-db",
+            },
+        )
+        assembler.process_event("autosre.phase4.completed.v1", e_p4_comp)
+
+        e_term = make_sample_event(
+            "autosre.pipeline.completed.v1",
+            event_id="e_term",
+            correlation_id=corr_id,
+            payload={"final_outcome": "REMEDIATED"},
+        )
+        _, report = assembler.process_event("autosre.pipeline.completed.v1", e_term)
+
+        assert report["phase_4"]["logical_target"] == "postgres-db"
+        assert report["phase_4"]["physical_execution_target"] == "shadow-postgres-db"

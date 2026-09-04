@@ -34,6 +34,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import nats
 from scripts.laptop1_incident_publisher import publish_laptop1_incident
+from shared.run_registry import RunRegistry
 from shared.subjects import (
     AUTOSRE_PIPELINE_COMPLETED,
     AUTOSRE_PIPELINE_FAILED,
@@ -96,6 +97,7 @@ class Laptop1EngineService:
         self.js = None
         self.assembler_process: Optional[asyncio.subprocess.Process] = None
         self.running = False
+        self.run_registry = RunRegistry()
 
         self._load_persisted_state()
 
@@ -218,6 +220,15 @@ class Laptop1EngineService:
         self.active_correlation_id = new_correlation_id
         self.active_incident_id = incident_id
 
+        # Register authoritative run in run_registry
+        self.run_registry.register_run(
+            correlation_id=new_correlation_id,
+            incident_id=incident_id,
+            root_event_id=self.active_root_event_id,
+            origin="laptop1_engine",
+            environment="runtime",
+        )
+
         logger.info(f"=== STARTING INCIDENT CYCLE FOR '{incident_id}' (correlation={new_correlation_id}) ===")
 
         # Step 1: CHAOS_INJECTED
@@ -290,8 +301,10 @@ class Laptop1EngineService:
                             self.active_incident_id = None
 
                             if subject == "autosre.pipeline.completed.v1":
+                                self.run_registry.update_terminal_status(corr_id, "COMPLETED", terminal_event_id=data.get("event_id"))
                                 self.transition_to("COMPLETED", phase="pipeline_completed")
                             else:
+                                self.run_registry.update_terminal_status(corr_id, "FAILED", terminal_event_id=data.get("event_id"))
                                 self.transition_to("FAILED", phase="pipeline_failed", error=data.get("payload", {}).get("error"))
 
                             # Transition to COOLDOWN

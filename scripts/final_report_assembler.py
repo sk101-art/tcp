@@ -38,6 +38,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import nats
+from shared.run_registry import RunRegistry
 from transport.nats_client import DEFAULT_NATS_URL
 
 logger = logging.getLogger("final_report_assembler")
@@ -51,12 +52,27 @@ FINAL_REPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _atomic_write_json(file_path: Path, data: Dict[str, Any]) -> None:
-    """Atomically write JSON data using a temporary file."""
+    """Atomically write JSON data using a temporary file with retry on Windows file lock."""
     file_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = file_path.with_suffix(f".tmp_{uuid.uuid4().hex}")
-    with open(temp_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2, sort_keys=True)
-    temp_path.replace(file_path)
+    import time
+    try:
+        with open(temp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, sort_keys=True)
+        for attempt in range(20):
+            try:
+                temp_path.replace(file_path)
+                return
+            except (PermissionError, OSError):
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
+    finally:
+        if temp_path.exists():
+            try:
+                temp_path.unlink()
+            except Exception:
+                pass
 
 
 def parse_iso_datetime(dt_str: Optional[str]) -> Optional[datetime]:
@@ -75,12 +91,13 @@ def parse_iso_datetime(dt_str: Optional[str]) -> Optional[datetime]:
 class FinalReportAssembler:
     """Assembles canonical AutoSRE final reports from JetStream event streams."""
 
-    def __init__(self, nats_url: str = DEFAULT_NATS_URL) -> None:
+    def __init__(self, nats_url: str = DEFAULT_NATS_URL, registry_file: Optional[Path | str] = None) -> None:
         self.nats_url = nats_url
         self.nc: Optional[nats.NATS] = None
         self.js = None
         self.seen_event_ids: Set[str] = set()
         self.finalized_correlations: Set[str] = set()
+        self.run_registry = RunRegistry(registry_file) if registry_file else RunRegistry()
 
         # Load existing seen event IDs and finalized correlations from disk
         self._load_existing_state()
@@ -157,8 +174,10 @@ class FinalReportAssembler:
         correlation_id = (
             raw_event.get("correlation_id")
             or lineage.get("correlation_id")
-            or "UNKNOWN"
+            or None
         )
+        if not correlation_id or correlation_id == "UNKNOWN":
+            return "SKIPPED_UNREGISTERED", None
         incident_id = (
             raw_event.get("incident_id")
             or lineage.get("incident_id")
@@ -177,11 +196,19 @@ class FinalReportAssembler:
         state_file = RUN_STATE_DIR / f"{correlation_id}.json"
         state: Dict[str, Any] = {}
         if state_file.exists():
-            try:
-                with open(state_file, "r", encoding="utf-8") as f:
-                    state = json.load(f)
-            except Exception as ex:
-                logger.warning(f"Error reading state for {correlation_id}: {ex}")
+            import time
+            for attempt in range(20):
+                try:
+                    with open(state_file, "r", encoding="utf-8") as f:
+                        state = json.load(f)
+                    break
+                except (PermissionError, OSError) as ex:
+                    if attempt == 19:
+                        logger.warning(f"Error reading state for {correlation_id}: {ex}")
+                    time.sleep(0.05)
+                except Exception as ex:
+                    logger.warning(f"Error reading state for {correlation_id}: {ex}")
+                    break
 
         if not state:
             state = {
@@ -303,20 +330,22 @@ class FinalReportAssembler:
         elif subject == "autosre.phase4.execution.v1":
             state["phase_4"]["execution"] = payload
             state["remediation"]["execution_result"] = payload.get("execution_status")
-            # Defect 2 Fix: Extract physical_execution_target ONLY if explicitly provided in authoritative evidence
             phys_target = (
-                payload.get("physical_container")
+                payload.get("physical_execution_target")
+                or payload.get("physical_container")
                 or payload.get("shadow_container")
-                or payload.get("physical_execution_target")
             )
             if not phys_target and isinstance(payload.get("target"), dict):
                 target_dict = payload["target"]
-                # Accept ONLY if container is explicitly a shadow container or physical container override
                 container_val = target_dict.get("container")
                 if target_dict.get("is_physical") or target_dict.get("is_shadow") or container_val == "shadow-postgres-db":
                     phys_target = container_val
 
-            state["phase_4"]["physical_execution_target"] = phys_target if phys_target else None
+            if phys_target is not None:
+                state["phase_4"]["physical_execution_target"] = phys_target
+
+            if payload.get("logical_target") is not None:
+                state["phase_4"]["logical_target"] = payload["logical_target"]
 
         elif subject == "autosre.phase4.verification.v1":
             state["phase_4"]["verification"] = payload
@@ -324,6 +353,10 @@ class FinalReportAssembler:
         elif subject == "autosre.phase4.completed.v1":
             state["phase_4"]["completed"] = ts
             state["phase_4"]["rollback"] = payload.get("rollback_status")
+            if payload.get("logical_target") is not None:
+                state["phase_4"]["logical_target"] = payload["logical_target"]
+            if payload.get("physical_execution_target") is not None:
+                state["phase_4"]["physical_execution_target"] = payload["physical_execution_target"]
         elif subject == "autosre.rl.laptop2.feedback.v1":
             state["rl_laptop2"]["feedback"] = payload
         elif subject == "autosre.phase34.completed.v1":
@@ -332,9 +365,19 @@ class FinalReportAssembler:
                 state["final_outcome"] = payload["final_outcome"]
             if payload.get("integrity"):
                 state["integrity"].update(payload["integrity"])
+            if payload.get("logical_target") is not None:
+                state["phase_4"]["logical_target"] = payload["logical_target"]
+            if payload.get("physical_execution_target") is not None:
+                state["phase_4"]["physical_execution_target"] = payload["physical_execution_target"]
 
         # Check for TERMINAL events
         is_terminal = subject in ("autosre.pipeline.completed.v1", "autosre.pipeline.failed.v1")
+
+        if is_terminal:
+            if payload.get("logical_target") is not None:
+                state["phase_4"]["logical_target"] = payload["logical_target"]
+            if payload.get("physical_execution_target") is not None:
+                state["phase_4"]["physical_execution_target"] = payload["physical_execution_target"]
 
         if is_terminal:
             state["is_finalized"] = True
@@ -391,12 +434,15 @@ class FinalReportAssembler:
                 except Exception:
                     pass
 
-            if self._should_update_latest(candidate_meta, current_latest_meta):
-                _atomic_write_json(FINAL_REPORTS_DIR / "latest.json", final_report)
-                _atomic_write_json(latest_meta_file, candidate_meta)
-                logger.info(f"Updated latest.json to correlation '{correlation_id}' (seq={jetstream_seq}, ts={ts})")
+            if self.run_registry.is_registered_run(correlation_id):
+                if self._should_update_latest(candidate_meta, current_latest_meta):
+                    _atomic_write_json(FINAL_REPORTS_DIR / "latest.json", final_report)
+                    _atomic_write_json(latest_meta_file, candidate_meta)
+                    logger.info(f"Updated latest.json to registered correlation '{correlation_id}' (seq={jetstream_seq}, ts={ts})")
+                else:
+                    logger.info(f"Preserved latest.json; registered candidate correlation '{correlation_id}' (seq={jetstream_seq}) is older than current latest.")
             else:
-                logger.info(f"Preserved latest.json; candidate correlation '{correlation_id}' (seq={jetstream_seq}) is older than current latest.")
+                logger.info(f"Skipped updating latest.json; correlation '{correlation_id}' is NOT admitted by Laptop 1 run registry.")
 
             self.finalized_correlations.add(correlation_id)
             logger.info(f"Finalized report written for correlation '{correlation_id}' -> {corr_report_dir / 'final_autosre_report.json'}")
@@ -438,7 +484,6 @@ class FinalReportAssembler:
         sub = await self.js.subscribe(
             "autosre.>",
             stream="AUTOSRE",
-            durable="final_report_assembler_durable",
             manual_ack=True,
         )
         logger.info("FinalReportAssembler active and listening to 'autosre.>'...")
