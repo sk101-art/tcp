@@ -159,32 +159,32 @@ export async function getIncidentImpact(
 
 export async function calculateIncidentImpact(
   incidentId: string,
-  correlationId: string,
   faultType: string,
   severity: string,
   serviceType: string,
-  degradedCount: number,
-  totalCount: number,
+  degradedContainerCount: number,
   incidentStartUtc: string,
-  autoSreElapsedMinutes: number,
-  incidentContext?: Record<string, any>
+  autoSreElapsedMinutes: number | null,
+  businessProfile: unknown
 ): Promise<ImpactCalculation | null> {
   if (!BUSINESS_ENGINE_ENABLED) {
     return null;
   }
 
   const payload = {
-    incident_id: incidentId,
-    correlation_id: correlationId,
-    fault_type: faultType,
-    severity,
-    service_type: serviceType,
-    degraded_count: degradedCount,
-    total_count: totalCount,
-    incident_start_utc: incidentStartUtc,
-    calculation_time_utc: new Date().toISOString(),
+    schema_version: "1.0.0",
+    incident: {
+      incident_id: incidentId,
+      service: serviceType,
+      fault_type: faultType,
+      severity,
+      incident_started_at: incidentStartUtc,
+      calculation_time: new Date().toISOString(),
+      degraded_container_count: degradedContainerCount,
+    },
+    business_profile: businessProfile,
     auto_sre_elapsed_minutes: autoSreElapsedMinutes,
-    incident_context: incidentContext || {},
+    field_provenance: [],
   };
 
   try {
@@ -206,8 +206,7 @@ export async function calculateIncidentImpact(
       return null;
     }
 
-    const data = await response.json();
-    return data;
+    return await response.json();
   } catch (error) {
     console.warn(
       `[BE-Client] Could not calculate impact for ${incidentId}: ${error}`

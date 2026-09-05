@@ -28,7 +28,7 @@ export function TopologyDashboard() {
     const loadImpacts = async () => {
       for (const alert of initialAlerts) {
         if (!incidentImpacts.hasOwnProperty(alert.id)) {
-          setLoadingImpacts(prev => new Set([...prev, alert.id]));
+          setLoadingImpacts(prev => new Set(Array.from(prev).concat(alert.id)));
           const impact = await fetchIncidentImpact(alert.id);
           setIncidentImpacts(prev => ({ ...prev, [alert.id]: impact }));
           setLoadingImpacts(prev => {

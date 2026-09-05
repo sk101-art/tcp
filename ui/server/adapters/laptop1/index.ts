@@ -431,24 +431,89 @@ domainRouter.get("/incidents/:id/impact", async (req, res) => {
 
 domainRouter.post("/incidents/:id/calculate-impact", async (req, res) => {
   try {
-    const incident = req.body;
+    const incident = req.body ?? {};
+
+    const requiredFields = [
+      "fault_type",
+      "severity",
+      "service_type",
+      "degraded_count",
+      "incident_start_utc",
+    ];
+
+    const missingFields = requiredFields.filter(
+      (field) =>
+        incident[field] === undefined ||
+        incident[field] === null ||
+        incident[field] === ""
+    );
+
+    if (missingFields.length > 0) {
+      res.status(400).json({
+        error: "Missing authoritative incident fields",
+        missing_fields: missingFields,
+      });
+      return;
+    }
+
+    const profileResponse = await getBusinessProfile();
+
+    if (!profileResponse) {
+      res.status(409).json({
+        error: "Business profile not configured",
+      });
+      return;
+    }
+
+    const businessProfile =
+      (profileResponse as any).profile ?? profileResponse;
+
+    const elapsedRaw = incident.auto_sre_elapsed_minutes;
+
+    const autoSreElapsedMinutes =
+      elapsedRaw === undefined || elapsedRaw === null
+        ? null
+        : Number.isInteger(Number(elapsedRaw))
+          ? Number(elapsedRaw)
+          : null;
+
+    if (
+      elapsedRaw !== undefined &&
+      elapsedRaw !== null &&
+      autoSreElapsedMinutes === null
+    ) {
+      res.status(400).json({
+        error: "auto_sre_elapsed_minutes must be an integer or null",
+      });
+      return;
+    }
+
+    const degradedCount = Number(incident.degraded_count);
+
+    if (!Number.isInteger(degradedCount) || degradedCount < 0) {
+      res.status(400).json({
+        error: "degraded_count must be a non-negative integer",
+      });
+      return;
+    }
+
     const impact = await calculateIncidentImpact(
       incident.incident_id || req.params.id,
-      incident.correlation_id || "",
-      incident.fault_type || "unknown",
-      incident.severity || "MEDIUM",
-      incident.service_type || "API_GATEWAY",
-      incident.degraded_count || 0,
-      incident.total_count || 1,
-      incident.incident_start_utc || new Date().toISOString(),
-      incident.auto_sre_elapsed_minutes || 0,
-      incident.incident_context
+      incident.fault_type,
+      incident.severity,
+      incident.service_type,
+      degradedCount,
+      incident.incident_start_utc,
+      autoSreElapsedMinutes,
+      businessProfile
     );
 
     if (impact) {
       res.json(impact);
     } else {
-      res.status(502).json({ error: "Business Engine calculation failed" });
+      res.status(502).json({
+        error: "Business Engine calculation failed",
+      });
     }
   } catch (error) {
     console.error(

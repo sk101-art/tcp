@@ -4,7 +4,7 @@ import {
   Lock,
   Plus,
   Shield,
-  SliderHorizontal,
+  SlidersHorizontal,
   Trash2,
   X,
   Copy,
