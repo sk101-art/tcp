@@ -685,49 +685,81 @@ domainRouter.get("/business/monthly-summary", async (req, res) => {
 });
 
 // ==========================================
-// WP4 ACTION APPROVAL / REJECTION ENDPOINTS
+// WP4/WP5 ENGINE CONTROL, RUNS, AUDIT & ACTION APPROVAL ENDPOINTS
 // ==========================================
 
 const ENGINE_API_BASE = process.env.ENGINE_API_URL || "http://127.0.0.1:8100";
 
-domainRouter.post("/actions/:actionId/approve", async (req, res) => {
+async function proxyEngineJson(
+  upstreamPath: string,
+  method: "GET" | "POST",
+  res: any,
+  body?: unknown,
+  timeoutMs = 15000
+) {
   try {
-    const { actionId } = req.params;
-    const upstream = await fetch(
-      `${ENGINE_API_BASE}/api/actions/${encodeURIComponent(actionId)}/approve`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(req.body ?? {}),
-        signal: AbortSignal.timeout(30000),
-      }
-    );
+    const upstream = await fetch(`${ENGINE_API_BASE}${upstreamPath}`, {
+      method,
+      headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
+      body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
     const data = await upstream.json();
     res.status(upstream.status).json(data);
   } catch (error) {
-    console.error("[laptop1-adapter] Error in POST /actions/:actionId/approve:", error);
+    console.error(`[laptop1-adapter] Engine proxy error for ${method} ${upstreamPath}:`, error);
     res.status(502).json({ error: "Engine service unreachable" });
   }
+}
+
+domainRouter.get("/runs/current", async (_req, res) => {
+  await proxyEngineJson("/api/runs/current", "GET", res, undefined, 3000);
+});
+
+domainRouter.get("/runs/:runId/audit", async (req, res) => {
+  await proxyEngineJson(
+    `/api/runs/${encodeURIComponent(req.params.runId)}/audit`,
+    "GET",
+    res,
+    undefined,
+    5000
+  );
+});
+
+domainRouter.post("/engine/start", async (req, res) => {
+  await proxyEngineJson("/api/engine/start", "POST", res, req.body, 15000);
+});
+
+domainRouter.post("/engine/stop", async (req, res) => {
+  await proxyEngineJson("/api/engine/stop", "POST", res, req.body, 15000);
+});
+
+domainRouter.post("/engine/reset", async (req, res) => {
+  await proxyEngineJson("/api/engine/reset", "POST", res, req.body, 15000);
+});
+
+domainRouter.post("/demo/reset", async (req, res) => {
+  await proxyEngineJson("/api/demo/reset", "POST", res, req.body, 15000);
+});
+
+domainRouter.post("/actions/:actionId/approve", async (req, res) => {
+  await proxyEngineJson(
+    `/api/actions/${encodeURIComponent(req.params.actionId)}/approve`,
+    "POST",
+    res,
+    req.body,
+    30000
+  );
 });
 
 domainRouter.post("/actions/:actionId/reject", async (req, res) => {
-  try {
-    const { actionId } = req.params;
-    const upstream = await fetch(
-      `${ENGINE_API_BASE}/api/actions/${encodeURIComponent(actionId)}/reject`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(req.body ?? {}),
-        signal: AbortSignal.timeout(10000),
-      }
-    );
-    const data = await upstream.json();
-    res.status(upstream.status).json(data);
-  } catch (error) {
-    console.error("[laptop1-adapter] Error in POST /actions/:actionId/reject:", error);
-    res.status(502).json({ error: "Engine service unreachable" });
-  }
+  await proxyEngineJson(
+    `/api/actions/${encodeURIComponent(req.params.actionId)}/reject`,
+    "POST",
+    res,
+    req.body,
+    10000
+  );
 });
 
 export default laptop1Router;

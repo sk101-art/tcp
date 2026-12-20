@@ -13,7 +13,7 @@ async function startServer() {
 
   // Proxy control engine endpoints to Python API on port 8100
   app.use(express.json());
-  app.use(["/api/engine", "/api/runs"], async (req, res, next) => {
+  app.use(["/api/engine", "/api/runs", "/api/demo"], async (req, res, next) => {
     const targetUrl = `http://127.0.0.1:8100${req.originalUrl}`;
     try {
       const isStream = req.originalUrl.includes("/stream");

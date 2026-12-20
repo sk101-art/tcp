@@ -115,6 +115,7 @@ async def handle_runs_current(request: web.Request) -> web.Response:
             "timeline": timeline,
             "stream_events": stream_events,
             "result": result,
+            "latest_action": controller.get_latest_action(run_id),
         }, status=200)
     except Exception as exc:
         return web.json_response({"error": str(exc)}, status=500)

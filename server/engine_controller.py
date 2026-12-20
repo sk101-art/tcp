@@ -403,6 +403,13 @@ class EngineController:
             pass
         return False
 
+    def get_latest_action(self, run_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        for action_id in reversed(list(self._actions.keys())):
+            rec = self._actions[action_id]
+            if run_id is None or rec.get("run_id") == run_id:
+                return self.get_action(action_id)
+        return None
+
     def get_action(self, action_id: str) -> Optional[Dict[str, Any]]:
         rec = self._actions.get(action_id)
         if not rec:
