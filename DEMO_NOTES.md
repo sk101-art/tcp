@@ -118,3 +118,35 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
 | 6 | `verification` | `FAILED` | `11:06:34.719963Z` | `11:06:34.722498Z` | **0.0025** |
 | 7 | `rollback` | `COMPLETED` | `11:06:34.960569Z` | `11:06:34.963263Z` | **0.0027** |
 | 8 | `cleanup` | `COMPLETED` | `11:06:34.961078Z` | `11:06:34.963263Z` | **0.0022** |
+
+---
+
+## Root Cause Diagnosis (`NO_SUPPORTED_ACTION` & `phase3_confidence.score=0.0`) & Full E2E Proof
+
+### 1. Step-by-Step Diagnosis (Pre-existing on `Debate-and-Sandbox` `final`)
+- **a) Agent & Orchestrator parsing**:
+  - Workers (`optimist`, `critic`, `fact_checker`) parsed cleanly (no `"Parse fallback"`): `conf=0.95/0.90/0.95`, `primary_component="postgres-db"`, `evidence` grounded.
+  - However, `optimist`/`critic` proposed `workload.replicas.scale` and `fact_checker` proposed `workload.resources.patch: {"service":"postgres-db","resource":"max_connections","value":200}`.
+- **b) Debate scoring vs `phase3_confidence.score=0.0`**:
+  - `DebateManager.run_async()` initialized `orchestration_result = {"solution": {}, ...}` and **never called `self.orchestrator.synthesize_detailed_async()`** when agents succeeded (`all_agents_failed == False`).
+  - `calculate_deterministic_confidence(agent_responses, {})` hit `if not orchestrator_solution: return 0, metadata`, forcing `score=0.0`, `component_agreement=0.0`, and `evidence_count=0`.
+- **c) Where `NO_SUPPORTED_ACTION` was raised & Phase 4 supported actions**:
+  - With `solution={}`, `action_publisher.build_action_proposed()` fell back to `intent_type="NO_SUPPORTED_ACTION"`.
+  - Phase 4 (`Arse_shadow/shadow_sandbox/run_pipeline.py`) only executes typed MVP capabilities (`postgres.setting.update`, `container.restart`, plus `redis.eviction_policy.update` in catalog), so it skipped all 8 stages (`ATTESTATION_SKIPPED` -> `NO_SUPPORTED_ACTION`).
+- **d) `final` branch comparison**:
+  - `git diff final -- debate/orchestrator.py debate/scoring.py debate/action_publisher.py debate/config.py` was empty, and `git show final:debate/debate_manager.py` also omitted `synthesize_detailed_async()` and contained the `case_XX_<name> -> case_XX` rewrite in `run_mvp_pipeline.py`. All three bugs were pre-existing on `final`.
+- **e) Models**:
+  - `debate/config.py` configures `WORKER_MODEL="qwen2.5:3b"` and `ORCHESTRATOR_MODEL="qwen2.5:7b"`. Workers ran `qwen2.5:3b`; the orchestrator and `exact_envelope.source.model_name` use `qwen2.5:7b`.
+
+### 2 & 3. Fixes Applied in `Debate-and-Sandbox` (`demo/live-streaming`)
+- `debate/debate_manager.py`: wired `await self.orchestrator.synthesize_detailed_async(lean_header, agent_responses)` in `run_async()`.
+- `debate/orchestrator.py`: passed `catalog_intent` and `action_commands` in `compress_agent_state()`, aligned `normalize_solution()` keys (`consensus_rc`, `final_rca`, `final_triage`, `final_stab`) for deterministic scoring, and added `map_to_phase4_intent()` for DB connection-pool exhaustion (`postgres.setting.update`) and service latency (`container.restart`) while preserving safety-veto blocking.
+- `run_mvp_pipeline.py`: removed the `case_XX_<name> -> case_XX` rewrite so `report_case_id`, `summary_incident_id`, and `incident_id` always match (including real Laptop 1 IDs like `order-service_51`).
+
+### 4. End-to-End Proof (No Hand-Built Inputs)
+1. Injected real Laptop 1 fault: `chaos_orchestrator.py --fault pause_container --target order-service` (`before_degraded=True`, `/actuator/health=DOWN`).
+2. Ran `scripts/laptop1_incident_publisher.py --dataset laptop1/frontend_data/unified_master_dataset.json --incident-id order-service_51 --nats-url nats://127.0.0.1:4222` (`rc=0`).
+3. Laptop 2 (`Laptop2IncidentReceiver` -> `Laptop2ProcessingWorker` with real Ollama `qwen2.5:3b` + `qwen2.5:7b` and `shadow-postgres-db` / `shadow-order-service` / `shadow-redis`) completed (`PROCESSING_COMPLETE`, `incident_id="order-service_51"`), streaming `3` debate turns + all 8 Phase 4 stages:
+   `[(4, 'attestation', 'ATTESTED'), (5, 'fault_setup', 'NOT_RUN'), (6, 'before_observations', 'CAPTURED'), (7, 'execution', 'SUCCESS'), (8, 'after_observations', 'CAPTURED'), (9, 'verification', 'PASSED'), (10, 'rollback', 'NOT_REQUIRED'), (11, 'cleanup', 'COMPLETED')]`
+   with `final_outcome="SANDBOX_VERIFIED"` and `autosre.phase34.completed.v1` published.
+4. WP4 (`EngineController.process_remediation_result`) evaluated `decision=AUTO`, executed live remediation (`exec=EXECUTED`), and verified recovery (`recovery=VERIFIED`, `mttr_seconds=129.483`, `/actuator/health=UP`), publishing `autosre.policy.decision.v1`, `autosre.execution.live.v1`, `autosre.recovery.verified.v1`, and `autosre.rl.laptop2.feedback.v1`.
