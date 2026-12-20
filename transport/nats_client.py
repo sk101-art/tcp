@@ -10,7 +10,7 @@ from nats.js.errors import NotFoundError
 from nats.js.api import PubAck
 
 
-DEFAULT_NATS_URL = "nats://172.51.154.253:4222"
+DEFAULT_NATS_URL = os.environ.get("AUTOSRE_NATS_URL", "nats://127.0.0.1:4222")
 DEFAULT_SUBJECT = "autosre.incident.ready.v1"
 DEFAULT_STREAM = "AUTOSRE"
 DEFAULT_PHASE34_COMPLETED_SUBJECT = "autosre.phase34.completed.v1"
@@ -34,7 +34,7 @@ class NatsTransportClient:
     async def connect(self, timeout: float = 5.0) -> None:
         """Connect to NATS and initialize JetStream context with stream auto-creation."""
         if "PYTEST_CURRENT_TEST" in os.environ and os.environ.get("ALLOW_PHYSICAL_NATS_IN_TESTS") != "1":
-            if self.nats_url == DEFAULT_NATS_URL or "172.51.154.253" in self.nats_url:
+            if "127.0.0.1" not in self.nats_url and "localhost" not in self.nats_url and "fake" not in self.nats_url:
                 raise NatsPublishError(
                     f"Unit test attempted to connect to physical production NATS URL ({self.nats_url}). "
                     "Tests must use mocked NATS or an isolated test URL."

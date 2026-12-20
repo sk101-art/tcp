@@ -25,6 +25,23 @@ $CollectorScripts = @("continuous_telemetry.py", "frontend_data_sync.py", "monit
 New-Item -ItemType Directory -Force -Path $StateRoot, $LogRoot | Out-Null
 Set-Location $ParentRoot
 
+$DemoEnvPath = Join-Path $ParentRoot "config\demo.env"
+if (Test-Path $DemoEnvPath) {
+    Get-Content $DemoEnvPath | ForEach-Object {
+        $line = $_.Trim()
+        if (-not $line -or $line.StartsWith("#")) { return }
+        $idx = $line.IndexOf("=")
+        if ($idx -gt 0) {
+            $k = $line.Substring(0, $idx).Trim()
+            $v = $line.Substring($idx + 1).Trim()
+            if (-not [Environment]::GetEnvironmentVariable($k, "Process")) {
+                [Environment]::SetEnvironmentVariable($k, $v, "Process")
+            }
+        }
+    }
+}
+if (-not $env:PORT) { $env:PORT = if ($env:UI_PORT) { $env:UI_PORT } else { "3001" } }
+
 function Assert-LastExitCode {
     param([string]$Operation)
     if ($LASTEXITCODE -ne 0) { throw "$Operation failed with exit code $LASTEXITCODE" }

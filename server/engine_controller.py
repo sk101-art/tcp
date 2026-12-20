@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import subprocess
 import sys
 import uuid
@@ -29,7 +30,7 @@ from transport.nats_client import NatsTransportClient
 from transport.state_store import TransportStateStore
 
 logger = logging.getLogger("engine_controller")
-NATS_SERVER_URL = "nats://172.51.154.253:4222"
+NATS_SERVER_URL = os.environ.get("AUTOSRE_NATS_URL", "nats://127.0.0.1:4222")
 
 
 class EngineState:

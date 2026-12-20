@@ -68,3 +68,16 @@ laptop release, update only the parent pointer:
 
 Never place runtime artifacts or secrets in this repository. `runtime/` and
 `.env` files remain local.
+
+## Configuration & Portability
+
+Copy [`config/demo.env.example`](config/demo.env.example) to `config/demo.env` (gitignored) and customize for your environment:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AUTOSRE_NATS_URL` | `nats://127.0.0.1:4222` | NATS JetStream broker URL (`nats://<broker-ip>:4222` in two-laptop mode) |
+| `UI_PORT` / `PORT` | `3001` | Express UI Gateway port (Grafana stays on `3000`) |
+| `BUSINESS_ENGINE_URL` | `http://127.0.0.1:8095` | Business Impact Engine URL (uses `8095` to avoid `api-gateway` on `8080`) |
+| `BUSINESS_ENGINE_ENABLED` | `true` | Enable/disable Business Impact Engine calls |
+| `PROMETHEUS_URL` | `http://127.0.0.1:9090` | Prometheus endpoint for recovery verification |
+| `DEMO_MODE` | `live` | `live` or `replay` |

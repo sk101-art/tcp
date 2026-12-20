@@ -40,6 +40,19 @@ if exist "%PID_FILE%" (
     )
 )
 
+:: Load config\demo.env if present (without overwriting existing env vars)
+if exist "config\demo.env" (
+    for /f "usebackq tokens=1,* delims==" %%A in ("config\demo.env") do (
+        set "LINE_KEY=%%A"
+        if not "!LINE_KEY!"=="" if not "!LINE_KEY:~0,1!"=="#" (
+            if not defined %%A set "%%A=%%B"
+        )
+    )
+)
+if not defined PORT (
+    if defined UI_PORT (set "PORT=%UI_PORT%") else (set "PORT=3001")
+)
+
 echo [1/2] Starting infrastructure stack (Docker, collectors, integration service)...
 powershell -NoLogo -NoProfile -ExecutionPolicy Bypass -File "scripts\start-auto-sre.ps1" -SkipPhase1Run
 if errorlevel 1 (

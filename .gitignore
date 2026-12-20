@@ -6,3 +6,4 @@ __pycache__/
 .pytest_cache/
 laptop1-codex-validation/
 .chroma_memory_db_lease.json
+config/demo.env

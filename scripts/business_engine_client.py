@@ -20,7 +20,7 @@ class BusinessEngineClient:
     def __init__(self):
         self.engine_url = os.getenv(
             "BUSINESS_ENGINE_URL",
-            "http://127.0.0.1:8080"
+            "http://127.0.0.1:8095"
         ).rstrip("/")
         self.timeout = int(os.getenv("BUSINESS_ENGINE_TIMEOUT_SECONDS", "5"))
         self.enabled = os.getenv("BUSINESS_ENGINE_ENABLED", "true").lower() in ("true", "1", "yes")
