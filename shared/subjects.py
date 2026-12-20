@@ -15,12 +15,14 @@ AUTOSRE_LAPTOP2_HEARTBEAT = "autosre.system.laptop2.heartbeat.v1"
 AUTOSRE_TRANSPORT_RECEIVED = "autosre.transport.received.v1"
 AUTOSRE_PHASE3_STARTED = "autosre.phase3.started.v1"
 AUTOSRE_PHASE3_DEBATE = "autosre.phase3.debate.v1"
+AUTOSRE_PHASE3_DEBATE_TURN = "autosre.phase3.debate.turn.v1"
 AUTOSRE_PHASE3_COMPLETED = "autosre.phase3.completed.v1"
 AUTOSRE_RL_DECISION = "autosre.rl.laptop2.decision.v1"
 AUTOSRE_PHASE4_STARTED = "autosre.phase4.started.v1"
 AUTOSRE_PHASE4_ATTESTATION = "autosre.phase4.attestation.v1"
 AUTOSRE_PHASE4_EXECUTION = "autosre.phase4.execution.v1"
 AUTOSRE_PHASE4_VERIFICATION = "autosre.phase4.verification.v1"
+AUTOSRE_PHASE4_STAGE = "autosre.phase4.stage.v1"
 AUTOSRE_PHASE4_COMPLETED = "autosre.phase4.completed.v1"
 AUTOSRE_RL_FEEDBACK = "autosre.rl.laptop2.feedback.v1"
 AUTOSRE_PHASE34_COMPLETED = "autosre.phase34.completed.v1"
@@ -43,12 +45,14 @@ ALL_SUBJECTS = (
     AUTOSRE_TRANSPORT_RECEIVED,
     AUTOSRE_PHASE3_STARTED,
     AUTOSRE_PHASE3_DEBATE,
+    AUTOSRE_PHASE3_DEBATE_TURN,
     AUTOSRE_PHASE3_COMPLETED,
     AUTOSRE_RL_DECISION,
     AUTOSRE_PHASE4_STARTED,
     AUTOSRE_PHASE4_ATTESTATION,
     AUTOSRE_PHASE4_EXECUTION,
     AUTOSRE_PHASE4_VERIFICATION,
+    AUTOSRE_PHASE4_STAGE,
     AUTOSRE_PHASE4_COMPLETED,
     AUTOSRE_RL_FEEDBACK,
     AUTOSRE_PHASE34_COMPLETED,

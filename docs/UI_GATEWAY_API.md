@@ -95,6 +95,8 @@ interface Laptop1Event<T = any> {
 | `health_history.point` | Genuinely new health history point appended | `{ timestamp, score }` |
 | `incident.created` | New canonical incident observed | Normalized incident item |
 | `incident.updated` | Existing incident severity/count/evidence updated | Normalized incident item |
+| `phase3.debate.turn` | Live Phase 3 debate turn/score/veto/tier event from Laptop 2 (`autosre.phase3.debate.turn.v1`) | `{ seq, stream_type, agent?, iteration?, root_cause?, confidence?, ... , correlationId, incidentId }` |
+| `phase4.stage` | Live Phase 4 shadow stage event from Laptop 2 (`autosre.phase4.stage.v1`) | `{ seq, stream_type: "phase4_stage", stage, status, reason_code, duration_ms, attempted, correlationId, incidentId }` |
 
 ### Reconnect & Replay Semantics (Last-Event-ID)
 When a browser reconnects with HTTP header `Last-Event-ID: <gatewayInstanceId>:<sequence>` (or query parameter `lastEventId`), the gateway strictly evaluates the request:

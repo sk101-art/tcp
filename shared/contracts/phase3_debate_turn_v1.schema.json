@@ -1,0 +1,43 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Phase3DebateTurnV1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "event_type",
+    "root_event_id",
+    "parent_event_id",
+    "correlation_id",
+    "incident_id",
+    "phase",
+    "component",
+    "status",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "event_id": { "type": "string", "minLength": 1 },
+    "event_type": { "type": "string", "enum": ["autosre.phase3.debate.turn.v1"] },
+    "root_event_id": { "type": "string", "minLength": 1 },
+    "parent_event_id": { "type": ["string", "null"] },
+    "correlation_id": { "type": "string", "minLength": 1 },
+    "incident_id": { "type": "string", "minLength": 1 },
+    "phase": { "type": "string" },
+    "component": { "type": "string" },
+    "status": { "type": "string" },
+    "timestamp": { "type": "string" },
+    "payload": {
+      "type": "object",
+      "required": ["seq", "stream_type"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "stream_type": {
+          "type": "string",
+          "enum": ["agent_turn", "fast_path", "resample", "orchestrator", "safety_veto", "score", "tier"]
+        }
+      }
+    }
+  }
+}

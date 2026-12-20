@@ -86,6 +86,7 @@ async def handle_runs_current(request: web.Request) -> web.Response:
         timeline = store.get_stage_timeline(run_id)
         result = store.get_result(run_id)
         events = store.get_events(run_id)
+        stream_events = store.get_stream_events(controller.current_correlation_id)
         is_simulated = bool(result and result.get("simulated")) or any(
             bool(e.get("simulated") or (e.get("payload") or {}).get("simulated"))
             for e in events
@@ -94,10 +95,12 @@ async def handle_runs_current(request: web.Request) -> web.Response:
         return web.json_response({
             "run_id": run_id,
             "incident_id": controller.current_incident_id,
+            "correlation_id": controller.current_correlation_id,
             "state": controller.state,
             "simulated": is_simulated,
             "metadata": metadata,
             "timeline": timeline,
+            "stream_events": stream_events,
             "result": result,
         }, status=200)
     except Exception as exc:
@@ -109,6 +112,14 @@ async def handle_run_events(request: web.Request) -> web.Response:
     run_id = request.match_info["run_id"]
     events = store.get_events(run_id)
     return web.json_response({"run_id": run_id, "events": events}, status=200)
+
+
+@routes.get("/api/runs/{run_id}/stream-events")
+async def handle_run_stream_events(request: web.Request) -> web.Response:
+    run_id = request.match_info["run_id"]
+    corr_id = controller.current_correlation_id if run_id == controller.current_run_id else None
+    stream_events = store.get_stream_events(corr_id)
+    return web.json_response({"run_id": run_id, "correlation_id": corr_id, "stream_events": stream_events}, status=200)
 
 
 @routes.get("/api/runs/{run_id}/logs")

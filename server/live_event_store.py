@@ -8,7 +8,35 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from shared.subjects import (
+    AUTOSRE_PHASE3_DEBATE_TURN,
+    AUTOSRE_PHASE4_STAGE,
+)
+
 logger = logging.getLogger("live_event_store")
+
+_CONTRACTS_DIR = Path(__file__).resolve().parent.parent / "shared" / "contracts"
+_STREAM_SCHEMAS = {
+    AUTOSRE_PHASE3_DEBATE_TURN: _CONTRACTS_DIR / "phase3_debate_turn_v1.schema.json",
+    AUTOSRE_PHASE4_STAGE: _CONTRACTS_DIR / "phase4_stage_v1.schema.json",
+}
+_LOADED_SCHEMAS: Dict[str, Dict[str, Any]] = {}
+
+
+def _validate_stream_event(subject: str, raw_event: Dict[str, Any]) -> bool:
+    schema_path = _STREAM_SCHEMAS.get(subject)
+    if not schema_path or not schema_path.is_file():
+        return True
+    try:
+        import jsonschema
+        if subject not in _LOADED_SCHEMAS:
+            with open(schema_path, "r", encoding="utf-8") as f:
+                _LOADED_SCHEMAS[subject] = json.load(f)
+        jsonschema.validate(raw_event, _LOADED_SCHEMAS[subject])
+        return True
+    except Exception as exc:
+        logger.warning(f"Ignoring invalid stream event on {subject}: {exc}")
+        return False
 
 
 STAGE_NAMES = [
@@ -35,6 +63,7 @@ class LiveEventStore:
         self._lock = asyncio.Lock()
         self.active_run_id: Optional[str] = None
         self.active_incident_id: Optional[str] = None
+        self.active_correlation_id: Optional[str] = None
         self.active_run_dir: Optional[Path] = None
 
         self._runs_events: Dict[str, List[Dict[str, Any]]] = {}
@@ -42,6 +71,7 @@ class LiveEventStore:
         self._runs_metrics: Dict[str, List[Dict[str, Any]]] = {}
         self._runs_results: Dict[str, Dict[str, Any]] = {}
         self._runs_metadata: Dict[str, Dict[str, Any]] = {}
+        self._stream_events_by_corr: Dict[str, List[Dict[str, Any]]] = {}
 
         self.latest_laptop2_heartbeat: Optional[Dict[str, Any]] = None
         self.laptop2_heartbeat_time: Optional[datetime] = None
@@ -61,10 +91,15 @@ class LiveEventStore:
         self.latest_laptop2_heartbeat = payload
         self.laptop2_heartbeat_time = datetime.now(timezone.utc)
 
-    def set_active_run(self, run_id: str, incident_id: str, run_dir: Path) -> None:
+    def set_active_correlation(self, correlation_id: Optional[str]) -> None:
+        """Set active correlation_id so stale streamed events are ignored."""
+        self.active_correlation_id = correlation_id
+
+    def set_active_run(self, run_id: str, incident_id: str, run_dir: Path, correlation_id: Optional[str] = None) -> None:
         """Set the active run context and ensure storage directories exist."""
         self.active_run_id = run_id
         self.active_incident_id = incident_id
+        self.active_correlation_id = correlation_id
         self.active_run_dir = Path(run_dir)
         self.active_run_dir.mkdir(parents=True, exist_ok=True)
 
@@ -100,6 +135,17 @@ class LiveEventStore:
 
     async def add_event(self, subject: str, raw_event: Dict[str, Any]) -> Dict[str, Any]:
         """Record an event, persist to events.jsonl, and notify stream subscribers."""
+        is_live_stream = subject in _STREAM_SCHEMAS
+        if is_live_stream:
+            if not _validate_stream_event(subject, raw_event):
+                return {}
+            ev_corr = raw_event.get("correlation_id")
+            if self.active_correlation_id and ev_corr != self.active_correlation_id:
+                logger.debug(
+                    f"Ignoring stale {subject} for correlation_id={ev_corr} (active={self.active_correlation_id})"
+                )
+                return {}
+
         run_id = self.active_run_id or "global"
         
         # Build canonical internal record structure
@@ -123,11 +169,22 @@ class LiveEventStore:
             self._runs_events[run_id] = []
         self._runs_events[run_id].append(record)
 
+        if is_live_stream and record.get("correlation_id"):
+            corr_id = str(record["correlation_id"])
+            self._stream_events_by_corr.setdefault(corr_id, []).append(record)
+
         if self.active_run_dir:
             self._append_jsonl(self.active_run_dir / "events.jsonl", record)
 
         await self._broadcast({"type": "event", "run_id": run_id, "data": record})
         return record
+
+    def get_stream_events(self, correlation_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Return validated Phase 3 debate turns and Phase 4 stage events for a correlation_id."""
+        corr = correlation_id or self.active_correlation_id
+        if not corr:
+            return []
+        return list(self._stream_events_by_corr.get(corr, []))
 
     async def add_log(self, log_entry: Dict[str, Any]) -> None:
         """Record a telemetry log entry."""

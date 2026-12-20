@@ -14,7 +14,11 @@ import {
   CanonicalTopology,
 } from "./schemas";
 import { calculateFreshness } from "./freshness";
-import { fetchIntegrationHealth, fetchIntegrationPipeline } from "./client";
+import {
+  fetchCurrentEngineRun,
+  fetchIntegrationHealth,
+  fetchIntegrationPipeline,
+} from "./client";
 import {
   mapHealthResponse,
   mapPipelineResponse,
@@ -42,6 +46,8 @@ export type Laptop1EventType =
   | "health_history.point"
   | "incident.created"
   | "incident.updated"
+  | "phase3.debate.turn"
+  | "phase4.stage"
   | "stream.ready"
   | "stream.resync_required";
 
@@ -142,6 +148,7 @@ export class Laptop1EventHub {
   private baselineSummaryComparable: string = "";
   private baselineTelemetryMaxTs: number = 0;
   private seenTelemetryKeys: Set<string> = new Set();
+  private seenEngineStreamIds: Set<string> = new Set();
   private baselineHealthHistoryMaxTs: number = 0;
   private baselineIncidents: Map<string, string> = new Map(); // incidentId -> JSON string
   private baselineTopologyStructuralHash: string = "";
@@ -807,7 +814,49 @@ export class Laptop1EventHub {
           pipelineRes.generatedAt
         );
       }
+
+      const engineRun = await fetchCurrentEngineRun().catch(() => null);
+      if (engineRun && Array.isArray(engineRun.stream_events)) {
+        for (const ev of engineRun.stream_events) {
+          this.forwardEngineStreamEvent(ev);
+        }
+      }
     } catch (e) {}
+  }
+
+  public forwardEngineStreamEvent(ev: Record<string, any>): boolean {
+    if (!ev || typeof ev !== "object") return false;
+    const subject = ev.subject || ev.event_type;
+    let sseType: Laptop1EventType | null = null;
+    if (subject === "autosre.phase3.debate.turn.v1") {
+      sseType = "phase3.debate.turn";
+    } else if (subject === "autosre.phase4.stage.v1") {
+      sseType = "phase4.stage";
+    }
+    if (!sseType) return false;
+
+    const payload = ev.payload && typeof ev.payload === "object" ? ev.payload : {};
+    const dedupKey =
+      ev.event_id ||
+      `${ev.correlation_id || "global"}:${sseType}:${payload.seq ?? ""}`;
+    if (this.seenEngineStreamIds.has(dedupKey)) return false;
+    this.seenEngineStreamIds.add(dedupKey);
+    if (this.seenEngineStreamIds.size > 2048) {
+      const first = this.seenEngineStreamIds.values().next().value;
+      if (first) this.seenEngineStreamIds.delete(first);
+    }
+
+    this.emitEvent(
+      sseType,
+      {
+        ...payload,
+        eventId: ev.event_id ?? null,
+        correlationId: ev.correlation_id ?? null,
+        incidentId: ev.incident_id ?? null,
+      },
+      ev.timestamp ?? null
+    );
+    return true;
   }
 
   public async checkHealthState(shouldEmit: boolean): Promise<void> {

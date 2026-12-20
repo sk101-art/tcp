@@ -34,8 +34,8 @@ from laptop1.rl_advisor import (
 
 def test_subject_definitions():
     """Verify all subjects are defined and unique."""
-    assert len(ALL_SUBJECTS) == 24
-    assert len(set(ALL_SUBJECTS)) == 24
+    assert len(ALL_SUBJECTS) == 26
+    assert len(set(ALL_SUBJECTS)) == 26
     assert AUTOSRE_PIPELINE_FAILED == "autosre.pipeline.failed.v1"
     assert AUTOSRE_RL_ADVISORY == "autosre.rl.laptop1.advisory.v1"
     assert AUTOSRE_INCIDENT_READY == "autosre.incident.ready.v1"

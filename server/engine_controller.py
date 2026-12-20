@@ -202,6 +202,7 @@ class EngineController:
         self.current_incident_id = None
         self.current_root_event_id = None
         self.current_correlation_id = None
+        self.event_store.set_active_correlation(None)
         self.started_at = None
         self.completed_at = None
 
@@ -263,6 +264,9 @@ class EngineController:
 
                         # 3. Process Lifecycle Events
                         else:
+                            if subject == "autosre.incident.ready.v1" and payload_data.get("correlation_id"):
+                                self.current_correlation_id = payload_data.get("correlation_id")
+                                self.event_store.set_active_correlation(self.current_correlation_id)
                             evt = await self.event_store.add_event(subject, payload_data)
                             if subject == AUTOSRE_PIPELINE_COMPLETED:
                                 self.event_store.build_and_save_result(payload_data.get("run_id") or self.current_run_id)

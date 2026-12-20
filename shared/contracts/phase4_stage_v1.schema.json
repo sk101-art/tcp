@@ -1,0 +1,57 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Phase4StageV1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "event_type",
+    "root_event_id",
+    "parent_event_id",
+    "correlation_id",
+    "incident_id",
+    "phase",
+    "component",
+    "status",
+    "timestamp",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "event_id": { "type": "string", "minLength": 1 },
+    "event_type": { "type": "string", "enum": ["autosre.phase4.stage.v1"] },
+    "root_event_id": { "type": "string", "minLength": 1 },
+    "parent_event_id": { "type": ["string", "null"] },
+    "correlation_id": { "type": "string", "minLength": 1 },
+    "incident_id": { "type": "string", "minLength": 1 },
+    "phase": { "type": "string" },
+    "component": { "type": "string" },
+    "status": { "type": "string" },
+    "timestamp": { "type": "string" },
+    "payload": {
+      "type": "object",
+      "required": ["seq", "stream_type", "stage", "status"],
+      "properties": {
+        "seq": { "type": "integer", "minimum": 1 },
+        "stream_type": { "type": "string", "enum": ["phase4_stage"] },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "attestation",
+            "before_observations",
+            "fault_setup",
+            "execution",
+            "after_observations",
+            "verification",
+            "rollback",
+            "cleanup"
+          ]
+        },
+        "status": { "type": "string" },
+        "reason_code": { "type": "string" },
+        "duration_ms": { "type": "number" },
+        "attempted": { "type": "boolean" }
+      }
+    }
+  }
+}

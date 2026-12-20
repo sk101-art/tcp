@@ -6,8 +6,10 @@ const ENGINE_API_URL =
 export interface EngineRunSnapshot {
   run_id: string | null;
   incident_id: string | null;
+  correlation_id?: string | null;
   state: string;
   simulated?: boolean;
+  stream_events?: Array<Record<string, any>>;
   result?: { simulated?: boolean } | null;
 }
 
