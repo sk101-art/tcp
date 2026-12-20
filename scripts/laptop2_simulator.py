@@ -74,6 +74,14 @@ def get_git_sha(repo_dir: Path) -> str:
     return "0000000000000000000000000000000000000000"
 
 
+def _build_sim_event(*args: Any, **kwargs: Any) -> EventEnvelope:
+    """Wrap build_event_envelope to mark every simulated payload."""
+    payload = dict(kwargs.get("payload") or {})
+    payload["simulated"] = True
+    kwargs["payload"] = payload
+    return build_event_envelope(*args, **kwargs)
+
+
 async def execute_laptop2_pipeline(
     incident_ready_event: dict[str, Any] | EventEnvelope,
     publisher: EventPublisher,
@@ -121,7 +129,7 @@ async def execute_laptop2_pipeline(
 
     try:
         # Step 8: transport.received
-        e7_recv = build_event_envelope(
+        e7_recv = _build_sim_event(
             event_type=AUTOSRE_TRANSPORT_RECEIVED,
             incident_id=incident_id,
             phase="laptop2_transport",
@@ -137,7 +145,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_TRANSPORT_RECEIVED, e7_recv)
 
         # Step 9: phase3.started
-        e8 = build_event_envelope(
+        e8 = _build_sim_event(
             event_type=AUTOSRE_PHASE3_STARTED,
             incident_id=incident_id,
             phase="phase3",
@@ -153,7 +161,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_PHASE3_STARTED, e8)
 
         # Step 10: phase3.debate
-        e_debate = build_event_envelope(
+        e_debate = _build_sim_event(
             event_type=AUTOSRE_PHASE3_DEBATE,
             incident_id=incident_id,
             phase="phase3",
@@ -185,7 +193,7 @@ async def execute_laptop2_pipeline(
                 "proposed_value": 200,
             },
         }
-        e9 = build_event_envelope(
+        e9 = _build_sim_event(
             event_type=AUTOSRE_PHASE3_COMPLETED,
             incident_id=incident_id,
             phase="phase3",
@@ -203,7 +211,7 @@ async def execute_laptop2_pipeline(
         # Step 12: rl.laptop2.decision
         rl_agent = Laptop2RLDecisionAgent()
         rl_decision_payload = rl_agent.evaluate_decision(incident_ready_dict.get("payload", {}), p3_summary)
-        e10 = build_event_envelope(
+        e10 = _build_sim_event(
             event_type=AUTOSRE_RL_DECISION,
             incident_id=incident_id,
             phase="phase3_rl_decision",
@@ -219,7 +227,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_RL_DECISION, e10)
 
         # Step 13: phase4.started
-        e11 = build_event_envelope(
+        e11 = _build_sim_event(
             event_type=AUTOSRE_PHASE4_STARTED,
             incident_id=incident_id,
             phase="phase4",
@@ -235,7 +243,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_PHASE4_STARTED, e11)
 
         # Step 14: phase4.attestation
-        e_attest = build_event_envelope(
+        e_attest = _build_sim_event(
             event_type=AUTOSRE_PHASE4_ATTESTATION,
             incident_id=incident_id,
             phase="phase4",
@@ -264,7 +272,7 @@ async def execute_laptop2_pipeline(
             "logical_target": "postgres-db",
             "physical_execution_target": "shadow-postgres-db",
         }
-        e12 = build_event_envelope(
+        e12 = _build_sim_event(
             event_type=AUTOSRE_PHASE4_EXECUTION,
             incident_id=incident_id,
             phase="phase4",
@@ -280,7 +288,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_PHASE4_EXECUTION, e12)
 
         # Step 16: phase4.verification
-        e_verify = build_event_envelope(
+        e_verify = _build_sim_event(
             event_type=AUTOSRE_PHASE4_VERIFICATION,
             incident_id=incident_id,
             phase="phase4",
@@ -313,7 +321,7 @@ async def execute_laptop2_pipeline(
         p4_completed_payload["logical_target"] = "postgres-db"
         p4_completed_payload["physical_execution_target"] = "shadow-postgres-db"
 
-        e13 = build_event_envelope(
+        e13 = _build_sim_event(
             event_type=AUTOSRE_PHASE4_COMPLETED,
             incident_id=incident_id,
             phase="phase4",
@@ -330,7 +338,7 @@ async def execute_laptop2_pipeline(
 
         # Step 18: rl.laptop2.feedback
         rl_feedback_payload = rl_agent.calculate_feedback(rl_decision_payload, p4_summary_schema)
-        e14 = build_event_envelope(
+        e14 = _build_sim_event(
             event_type=AUTOSRE_RL_FEEDBACK,
             incident_id=incident_id,
             phase="phase4_rl_feedback",
@@ -356,6 +364,7 @@ async def execute_laptop2_pipeline(
             "schema_version": "v1",
             "event_id": result_event_id,
             "event_type": "autosre.phase34.completed",
+            "simulated": True,
             "incident_id": incident_id,
             "root_event_id": root_event_id,
             "parent_event_id": e14.event_id,
@@ -398,7 +407,7 @@ async def execute_laptop2_pipeline(
             await publisher.publish(AUTOSRE_PHASE34_COMPLETED, phase34_completed_event)
 
         # Step 20: pipeline.completed
-        e_pipe_comp = build_event_envelope(
+        e_pipe_comp = _build_sim_event(
             event_type=AUTOSRE_PIPELINE_COMPLETED,
             incident_id=incident_id,
             phase="pipeline_completion",
@@ -434,7 +443,7 @@ async def execute_laptop2_pipeline(
 
     except Exception as exc:
         logger.log("ERROR", f"Laptop 2 execution failed for incident '{incident_id}': {exc}")
-        fail_envelope = build_event_envelope(
+        fail_envelope = _build_sim_event(
             event_type=AUTOSRE_PIPELINE_FAILED,
             incident_id=incident_id,
             phase="laptop2_execution",
@@ -560,8 +569,21 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--listen", action="store_true", help="Run continuous listener on NATS for autosre.incident.ready.v1")
     parser.add_argument("--nats-url", type=str, default=DEFAULT_NATS_URL)
+    parser.add_argument(
+        "--simulate",
+        action="store_true",
+        help="Required flag to confirm running the simulated Laptop 2 pipeline",
+    )
 
     args = parser.parse_args()
+    if not args.simulate:
+        print(
+            "[laptop2_simulator] Refusing to run without --simulate. "
+            "This script publishes simulated Phase 3/4 results.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
     if args.listen:
         asyncio.run(listen_loop(args))
     else:

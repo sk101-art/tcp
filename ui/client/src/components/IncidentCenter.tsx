@@ -8,6 +8,7 @@ import {
   HelpCircle,
   FileText,
 } from 'lucide-react';
+import { SimulatedBadge } from './SimulatedBadge';
 import {
   fetchIncidentsWithImpact,
   formatCurrency,
@@ -205,8 +206,9 @@ export function IncidentCenter() {
       {/* Header */}
       <div className="border-b border-zinc-800 pb-4 flex flex-col md:flex-row justify-between items-start md:items-end gap-2">
         <div>
-          <h1 className="text-3xl font-bold text-zinc-100 tracking-tight">
+          <h1 className="text-3xl font-bold text-zinc-100 tracking-tight flex items-center gap-3">
             Incident Center
+            <SimulatedBadge simulated={Boolean((detail as any)?.simulated)} />
           </h1>
           <p className="text-sm text-zinc-500 mt-1 font-mono">
             Authoritative Laptop1 incident record & evidence-backed lifecycle

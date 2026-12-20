@@ -10,6 +10,7 @@ import {
   TrendingUp,
   Zap,
 } from 'lucide-react';
+import { SimulatedBadge } from './SimulatedBadge';
 
 interface Message {
   id: string;
@@ -139,8 +140,9 @@ I'm ${Math.round(matchedAnalysis.confidence * 100)}% confident in this diagnosis
         <div className="flex items-center gap-2">
           <Brain className="w-6 h-6 text-cyan-500" />
           <div>
-            <h1 className="text-3xl font-bold text-zinc-100 tracking-tight">
+            <h1 className="text-3xl font-bold text-zinc-100 tracking-tight flex items-center gap-3">
               SRE Copilot
+              <SimulatedBadge simulated={messages.some((m) => Boolean((m.analysis as any)?.simulated))} />
             </h1>
             <p className="text-sm text-zinc-500 mt-1">
               AI-powered incident analysis and diagnostics

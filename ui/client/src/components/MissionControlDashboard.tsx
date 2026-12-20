@@ -10,6 +10,7 @@ import {
   Loader,
   RefreshCw,
 } from 'lucide-react';
+import { SimulatedBadge } from './SimulatedBadge';
 import {
   checkBusinessEngineHealth,
   fetchIncidentsWithImpact,
@@ -154,6 +155,12 @@ export function MissionControlDashboard() {
             <span className="text-xs font-normal px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-mono">
               LIVE GATEWAY SNAPSHOT
             </span>
+            <SimulatedBadge
+              simulated={Boolean(
+                (systemSummary as any)?.simulated ||
+                incidents.some((inc: any) => inc?.simulated)
+              )}
+            />
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
             Global system health overview and authoritative incident intelligence

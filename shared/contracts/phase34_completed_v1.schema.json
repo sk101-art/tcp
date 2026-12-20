@@ -32,6 +32,9 @@
       "type": "string",
       "enum": ["autosre.phase34.completed"]
     },
+    "simulated": {
+      "type": "boolean"
+    },
     "incident_id": {
       "type": "string",
       "minLength": 1

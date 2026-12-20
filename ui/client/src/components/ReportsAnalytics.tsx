@@ -9,6 +9,7 @@ import {
   FileText,
   Zap,
 } from 'lucide-react';
+import { SimulatedBadge } from './SimulatedBadge';
 
 interface MonthlyReport {
   month: string;
@@ -138,8 +139,9 @@ export function ReportsAnalytics() {
           <div className="flex items-center gap-2">
             <BarChart3 className="w-6 h-6 text-cyan-500" />
             <div>
-              <h1 className="text-3xl font-bold text-zinc-100 tracking-tight">
+              <h1 className="text-3xl font-bold text-zinc-100 tracking-tight flex items-center gap-3">
                 Reports & Analytics
+                <SimulatedBadge simulated={filteredReports.some((r) => Boolean((r as any).simulated))} />
               </h1>
               <p className="text-sm text-zinc-500 mt-1">
                 Executive reporting and KPI tracking
