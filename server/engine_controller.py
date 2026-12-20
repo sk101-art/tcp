@@ -26,6 +26,10 @@ from shared.subjects import (
     AUTOSRE_TELEMETRY_METRICS,
 )
 from server.live_event_store import LiveEventStore
+from server.remediation.audit import RemediationAuditStore
+from server.remediation.live_executor import LiveExecutor
+from server.remediation.policy import DECISION_AUTO, DECISION_BLOCKED, evaluate_policy, publish_policy_decision
+from server.remediation.recovery import verify_infrastructure, verify_recovery
 from transport.nats_client import NatsTransportClient
 from transport.state_store import TransportStateStore
 
@@ -66,6 +70,10 @@ class EngineController:
         self._listener_task: Optional[asyncio.Task] = None
         self._publisher: Optional[EventPublisher] = None
         self._chaos_process: Optional[subprocess.Popen] = None
+        self.audit_store = RemediationAuditStore()
+        self.live_executor = LiveExecutor(audit_store=self.audit_store)
+        self._actions: Dict[str, Dict[str, Any]] = {}
+        self._infra_snapshot: Optional[Dict[str, Any]] = None
 
     async def initialize(self) -> None:
         """Initialize NATS client and start background system listener."""
@@ -218,9 +226,12 @@ class EngineController:
         return {"status": EngineState.READY if self.state == EngineState.READY else EngineState.STOPPED}
 
     def _verify_infrastructure(self, incident_id: str) -> None:
-        """Verify Docker target service is reachable or container is present."""
-        # Simple non-blocking check
-        pass
+        """Verify Docker target service, Actuator health, and Prometheus metrics."""
+        target = incident_id.split("_")[0] if "_" in incident_id else incident_id
+        if target == "user-service":
+            target = "auth-service"
+        self._infra_snapshot = verify_infrastructure(target)
+        logger.info("Infrastructure check for %s: healthy=%s", target, self._infra_snapshot.get("healthy"))
 
     def _rollback_chaos(self) -> None:
         """Safely recover any active chaos faults."""
@@ -353,7 +364,13 @@ class EngineController:
             self.completed_at = datetime.now(timezone.utc).isoformat()
             self.state = EngineState.COMPLETED
             self.event_store.update_run_status("COMPLETED", completed_at=self.completed_at)
-            self.event_store.build_and_save_result(run_id)
+            saved_result = self.event_store.build_and_save_result(run_id)
+            if saved_result:
+                await self.process_remediation_result(
+                    saved_result,
+                    run_id=run_id,
+                    chaos_context={"fault_name": "http_slow", "target": "order-service"},
+                )
             logger.info(f"Run '{run_id}' completed successfully.")
 
         except Exception as exc:
@@ -381,3 +398,130 @@ class EngineController:
         except Exception:
             pass
         return False
+
+    def get_action(self, action_id: str) -> Optional[Dict[str, Any]]:
+        rec = self._actions.get(action_id)
+        if not rec:
+            return None
+        return {
+            "decision": rec["decision"].to_dict(),
+            "run_id": rec.get("run_id"),
+            "execution": rec.get("execution"),
+            "recovery": rec.get("recovery"),
+        }
+
+    async def process_remediation_result(
+        self,
+        result: Dict[str, Any],
+        *,
+        run_id: Optional[str] = None,
+        chaos_context: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Evaluate policy gate, publish decision, and auto-execute if AUTO."""
+        decision = evaluate_policy(result, chaos_context=chaos_context)
+        self._actions[decision.action_id] = {
+            "decision": decision,
+            "run_id": run_id,
+            "detected_at": self.started_at,
+            "execution": None,
+            "recovery": None,
+        }
+        await publish_policy_decision(
+            decision,
+            publisher=self._nats_client,
+            audit_store=self.audit_store,
+            run_id=run_id,
+            root_event_id=self.current_root_event_id,
+        )
+        if decision.decision == DECISION_AUTO:
+            await self._execute_and_verify(decision.action_id)
+        return self.get_action(decision.action_id) or decision.to_dict()
+
+    async def approve_action(self, action_id: str, *, operator: str = "operator") -> Dict[str, Any]:
+        """Approve a NEEDS_APPROVAL action and execute it; BLOCKED can never become executable."""
+        rec = self._actions.get(action_id)
+        if not rec:
+            raise KeyError(f"Unknown action_id '{action_id}'")
+        decision = rec["decision"]
+        if decision.decision == DECISION_BLOCKED:
+            raise PermissionError(f"Action '{action_id}' is BLOCKED and cannot be approved or executed")
+        if self.live_executor.has_executed(action_id):
+            return {
+                "status": "ALREADY_EXECUTED",
+                "action_id": action_id,
+                "action": self.get_action(action_id),
+            }
+        decision.approval_status = "APPROVED"
+        self.audit_store.record(
+            event_type="autosre.action.approved.v1",
+            correlation_id=decision.correlation_id or None,
+            action_id=action_id,
+            payload={"action_id": action_id, "operator": operator, "approval_status": "APPROVED"},
+            run_id=rec.get("run_id"),
+        )
+        await self._execute_and_verify(action_id)
+        return {"status": "APPROVED_AND_EXECUTED", "action_id": action_id, "action": self.get_action(action_id)}
+
+    async def reject_action(
+        self,
+        action_id: str,
+        *,
+        reason: str = "",
+        operator: str = "operator",
+    ) -> Dict[str, Any]:
+        """Reject a pending remediation action and record it in the audit store."""
+        rec = self._actions.get(action_id)
+        if not rec:
+            raise KeyError(f"Unknown action_id '{action_id}'")
+        decision = rec["decision"]
+        if decision.decision != DECISION_BLOCKED:
+            decision.approval_status = "REJECTED"
+        self.audit_store.record(
+            event_type="autosre.action.rejected.v1",
+            correlation_id=decision.correlation_id or None,
+            action_id=action_id,
+            payload={
+                "action_id": action_id,
+                "operator": operator,
+                "reason": reason,
+                "approval_status": decision.approval_status,
+            },
+            run_id=rec.get("run_id"),
+        )
+        return {"status": decision.approval_status, "action_id": action_id, "action": self.get_action(action_id)}
+
+    async def _execute_and_verify(self, action_id: str) -> Dict[str, Any]:
+        rec = self._actions[action_id]
+        decision = rec["decision"]
+        exec_res = await self.live_executor.execute_plan(
+            action_id=action_id,
+            plan=decision.plan,
+            incident_id=decision.incident_id,
+            correlation_id=decision.correlation_id,
+            run_id=rec.get("run_id"),
+            publisher=self._nats_client,
+            root_event_id=self.current_root_event_id,
+        )
+        rec["execution"] = exec_res
+        if exec_res.get("status") == "ALREADY_EXECUTED":
+            return rec
+
+        primary_target = next(
+            (s.get("target") for s in decision.plan if s.get("type") != "manual_step" and s.get("target")),
+            decision.incident_id.split("_")[0] if decision.incident_id else "postgres-db",
+        )
+        before_snap = (self._infra_snapshot or {}).get("snapshot") if self._infra_snapshot else None
+        rec_res = await verify_recovery(
+            action_id=action_id,
+            target=primary_target,
+            incident_id=decision.incident_id,
+            correlation_id=decision.correlation_id,
+            run_id=rec.get("run_id"),
+            detected_at=rec.get("detected_at"),
+            before_snapshot=before_snap,
+            publisher=self._nats_client,
+            audit_store=self.audit_store,
+            root_event_id=self.current_root_event_id,
+        )
+        rec["recovery"] = rec_res
+        return rec

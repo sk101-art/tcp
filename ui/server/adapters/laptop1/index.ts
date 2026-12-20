@@ -684,4 +684,50 @@ domainRouter.get("/business/monthly-summary", async (req, res) => {
   }
 });
 
+// ==========================================
+// WP4 ACTION APPROVAL / REJECTION ENDPOINTS
+// ==========================================
+
+const ENGINE_API_BASE = process.env.ENGINE_API_URL || "http://127.0.0.1:8100";
+
+domainRouter.post("/actions/:actionId/approve", async (req, res) => {
+  try {
+    const { actionId } = req.params;
+    const upstream = await fetch(
+      `${ENGINE_API_BASE}/api/actions/${encodeURIComponent(actionId)}/approve`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req.body ?? {}),
+        signal: AbortSignal.timeout(30000),
+      }
+    );
+    const data = await upstream.json();
+    res.status(upstream.status).json(data);
+  } catch (error) {
+    console.error("[laptop1-adapter] Error in POST /actions/:actionId/approve:", error);
+    res.status(502).json({ error: "Engine service unreachable" });
+  }
+});
+
+domainRouter.post("/actions/:actionId/reject", async (req, res) => {
+  try {
+    const { actionId } = req.params;
+    const upstream = await fetch(
+      `${ENGINE_API_BASE}/api/actions/${encodeURIComponent(actionId)}/reject`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req.body ?? {}),
+        signal: AbortSignal.timeout(10000),
+      }
+    );
+    const data = await upstream.json();
+    res.status(upstream.status).json(data);
+  } catch (error) {
+    console.error("[laptop1-adapter] Error in POST /actions/:actionId/reject:", error);
+    res.status(502).json({ error: "Engine service unreachable" });
+  }
+});
+
 export default laptop1Router;

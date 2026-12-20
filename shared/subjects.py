@@ -28,6 +28,12 @@ AUTOSRE_RL_FEEDBACK = "autosre.rl.laptop2.feedback.v1"
 AUTOSRE_PHASE34_COMPLETED = "autosre.phase34.completed.v1"
 AUTOSRE_PIPELINE_COMPLETED = "autosre.pipeline.completed.v1"
 
+# Laptop 1 Policy, Live Execution, & Measured Recovery (WP4)
+AUTOSRE_POLICY_DECISION = "autosre.policy.decision.v1"
+AUTOSRE_EXECUTION_LIVE = "autosre.execution.live.v1"
+AUTOSRE_RECOVERY_VERIFIED = "autosre.recovery.verified.v1"
+AUTOSRE_RECOVERY_FAILED = "autosre.recovery.failed.v1"
+
 # Pipeline failure & telemetry
 AUTOSRE_PIPELINE_FAILED = "autosre.pipeline.failed.v1"
 AUTOSRE_TELEMETRY_LOGS = "autosre.telemetry.logs.v1"
@@ -57,6 +63,10 @@ ALL_SUBJECTS = (
     AUTOSRE_RL_FEEDBACK,
     AUTOSRE_PHASE34_COMPLETED,
     AUTOSRE_PIPELINE_COMPLETED,
+    AUTOSRE_POLICY_DECISION,
+    AUTOSRE_EXECUTION_LIVE,
+    AUTOSRE_RECOVERY_VERIFIED,
+    AUTOSRE_RECOVERY_FAILED,
     AUTOSRE_PIPELINE_FAILED,
     AUTOSRE_TELEMETRY_LOGS,
     AUTOSRE_TELEMETRY_METRICS,
