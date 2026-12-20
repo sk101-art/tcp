@@ -89,7 +89,20 @@ def _extract_policy_inputs(result: Dict[str, Any]) -> Dict[str, Any]:
         or result.get("safety_violation")
         or phase3.get("veto")
         or phase3.get("safety_violation")
+        or str(phase3.get("safety_status") or "").upper() == "SAFETY_VIOLATION"
+        or (phase3.get("safety") or {}).get("veto_applied")
         or final_summary.get("safety_violation")
+    )
+    blocked_command = (
+        result.get("blocked_command")
+        or phase3.get("blocked_command")
+        or (phase3.get("safety") or {}).get("blocked_command")
+    )
+    veto_layer = (
+        result.get("veto_layer")
+        or phase3.get("veto_layer")
+        or (phase3.get("safety") or {}).get("veto_layer")
+        or "defensive_shell"
     )
 
     shadow_status = str(
@@ -133,6 +146,8 @@ def _extract_policy_inputs(result: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "veto": veto,
+        "blocked_command": blocked_command,
+        "veto_layer": veto_layer,
         "shadow_status": shadow_status,
         "verification_status": verification_status,
         "tier": tier,
@@ -201,7 +216,10 @@ def evaluate_policy(
     if inputs["veto"]:
         decision = DECISION_BLOCKED
         approval_status = "BLOCKED"
-        reasons.append("Safety veto active")
+        if inputs.get("blocked_command"):
+            reasons.append(f"VETO: {inputs['blocked_command']} ({inputs.get('veto_layer') or 'defensive_shell'})")
+        else:
+            reasons.append("Safety veto active")
     elif not shadow_ok and not shadow_not_applicable:
         decision = DECISION_BLOCKED
         approval_status = "BLOCKED"

@@ -96,6 +96,8 @@
         "confidence_score": { "type": ["number", "null"] },
         "orchestrator_decision": { "type": "string" },
         "safety_status": { "type": "string" },
+        "blocked_command": { "type": ["string", "null"] },
+        "veto_layer": { "type": ["string", "null"] },
         "selected_intent": { "type": ["object", "null"] }
       }
     },

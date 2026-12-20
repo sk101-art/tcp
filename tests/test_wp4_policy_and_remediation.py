@@ -385,3 +385,38 @@ def test_select_incidents_raises_when_injected_fault_not_detected():
 
     matched = select_incidents(dataset, None, False, target_service="redis")
     assert matched[0]["incident_event"]["incident_id"] == "redis_1"
+
+
+def test_veto_reason_formats_command_and_layer_and_needs_approval_never_auto_executes(tmp_path):
+    dec = evaluate_policy({
+        "incident_id": "case_02_safety_veto",
+        "correlation_id": "corr_" + "7" * 32,
+        "phase_3": {
+            "status": "COMPLETED",
+            "confidence_score": 0.64,
+            "orchestrator_decision": "REJECT_SAFETY_VETO",
+            "safety_status": "SAFETY_VIOLATION",
+            "blocked_command": "workload.reset.namespace",
+            "veto_layer": "Layer 2 Scoped Destructive Pattern",
+            "selected_intent": {"intent_type": "NO_SUPPORTED_ACTION"},
+        },
+        "phase_4": {"status": "NOT_RUN"},
+    })
+    assert dec.decision == DECISION_BLOCKED
+    assert any("VETO: workload.reset.namespace (Layer 2 Scoped Destructive Pattern)" in r for r in dec.reasons)
+
+    # Production process_remediation_result must NEVER execute NEEDS_APPROVAL without explicit approve_action
+    store = LiveEventStore()
+    ctrl = EngineController(event_store=store)
+    ctrl.audit_store = RemediationAuditStore(audit_dir=tmp_path / "audit")
+    ctrl.live_executor = MagicMock()
+    out = asyncio.run(
+        ctrl.process_remediation_result(
+            _base_result(tier="TIER_2", confidence=75.0),
+            run_id="run_no_auto",
+        )
+    )
+    assert out["decision"]["decision"] == DECISION_NEEDS_APPROVAL
+    assert out["execution"] is None
+    assert out["recovery"] is None
+    ctrl.live_executor.execute_plan.assert_not_called()

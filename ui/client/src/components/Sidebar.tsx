@@ -27,9 +27,9 @@ import { toast } from 'sonner';
 type ViewMode =
   | 'chat'
   | 'mission-control'
+  | 'live-theater'
   | 'incidents'
   | 'dashboard'
-  | 'simulator'
   | 'business-impact'
   | 'infrastructure'
   | 'audit'
@@ -51,10 +51,10 @@ interface SidebarProps {
 
 const navigation: Array<{ id: ViewMode; label: string; icon: React.ElementType; category: string }> = [
   { id: 'mission-control', label: 'Mission Control', icon: Radio, category: 'Overview' },
+  { id: 'live-theater', label: 'Live Theater', icon: Activity, category: 'Overview' },
   { id: 'incidents', label: 'Incident Center', icon: AlertCircle, category: 'Overview' },
   { id: 'business-impact', label: 'Impact Analysis', icon: TrendingUp, category: 'Analysis' },
   { id: 'dashboard', label: 'Infrastructure', icon: Server, category: 'Analysis' },
-  { id: 'simulator', label: 'Simulator', icon: Zap, category: 'Tools' },
   { id: 'audit', label: 'Audit Logs', icon: Shield, category: 'Compliance' },
   { id: 'copilot', label: 'Copilot', icon: MessageSquare, category: 'Tools' },
   { id: 'learning', label: 'Learning', icon: BookOpen, category: 'Intelligence' },

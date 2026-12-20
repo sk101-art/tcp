@@ -165,3 +165,54 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
   3. Laptop 2 ran real Ollama debate + shadow sandbox (`fault_setup=NOT_RUN` -> `verification=NOT_APPLICABLE`, `final_outcome=VERIFICATION_NOT_APPLICABLE`).
   4. WP4 policy gate returned **`NEEDS_APPROVAL`** (never `AUTO`) with reason `'AI-proposed: none; fault rollback: pause_container(order-service)'` and `'Shadow verification NOT_APPLICABLE (fault not reproduced in shadow)'`; operator approval executed `recover_chaos` (`order-service` unpaused) -> `recovery=VERIFIED`, `mttr_seconds=190.295`, `/actuator/health=UP`.
 - **Unit tests (`tcp_aum`)**: `pytest tests -q` -> **`81 passed`**.
+
+---
+
+## Pre-WP5 Follow-Up Verification & WP5 (UI Mock Removal + Live Incident Theater)
+
+### 1. Shadow `fault_setup=INJECTED` & `verification=PASSED`
+- **Root cause of `NOT_RUN` in `order-service_1`**: `unified_master_dataset.json` writes `injected_chaos_context` as `{"active_infrastructure_mutations": "Infrastructure orchestrator triggered ..."}` rather than `fault_type`/`chaos_fault_name`.
+- Updated `Arse_shadow/shadow_sandbox/run_pipeline.py` to parse `active_infrastructure_mutations` and map `pause_container`, `http_exhaust_pool`, `network_latency`, etc. to `FaultSelectionAgent`.
+- Verified live against `shadow-postgres-db` + `shadow-redis` + `shadow-order-service`:
+  - `ATTESTATION: running`
+  - `FAULT_SETUP: {'injected': True, 'primitive': 'apply_process_disruption', 'parameters': {'mode': 'pause'}, 'initial_state': {'target': 'shadow-order-service', 'fault': 'pause_container', 'status': 'paused'}}`
+  - `EXECUTION: {'success': True, 'target': 'shadow-order-service', 'tool': 'container.restart', 'output': 'SUCCESS: Container shadow-order-service restarted'}`
+  - `VERIFICATION: {'passed': True, 'target': 'shadow-order-service', 'verifier': 'ServiceHealthVerifier', 'reason': 'Container status: running', 'attempted': True}`
+  - `STATUS: SANDBOX_VERIFIED`
+
+### 2. `NEEDS_APPROVAL` Approval Attribution
+- In the earlier `order-service_1` E2E run, the **`e2e_laptop1_to_recovery.py` test script** explicitly called `ctrl.approve_action(...)` (**approved by test script**).
+- Production `EngineController.process_remediation_result()` never executes `NEEDS_APPROVAL` without an explicit `POST /api/actions/:id/approve` (verified by unit test `test_veto_reason_formats_command_and_layer_and_needs_approval_never_auto_executes`).
+
+### 3. `ollama ps` Processor Check & 3x3 Diagnosis Quality Benchmark
+- **`ollama ps` during live debate**:
+  - `qwen2.5:3b` (`2.1 GB`): **`100% CPU`** (`llamacpp`)
+  - `qwen2.5:7b` (`4.9 GB`): **`100% CPU`** (`llamacpp`)
+  - **Action needed before demo**: Models are running on CPU (`79s–223s` per debate); GPU inference is required for live demo timing.
+- **3x3 Diagnosis Quality Table (real Ollama debate, unmodified prompts)**:
+
+| Scenario | Run | AI Root Cause | AI Target | Typed Intent | Confidence | Matches Fault? |
+|---|---|---|---|---|---|---|
+| `paused order-service` | 1 | Health check timeout due to external dependency issues | `order-service` | `container.restart` | 68 | Yes |
+| `paused order-service` | 2 | Health check failure due to unresponsive service, leading to pause | `order-service` | `container.restart` | 66 | Yes |
+| `paused order-service` | 3 | Health check failure due to temporary network or service issues | `order-service` | `container.restart` | 68 | Yes |
+| `payment-service network_latency` | 1 | Network latency spike due to external network issues | `payment-service` | `container.restart` | 67 | Yes |
+| `payment-service network_latency` | 2 | Network latency issue | `payment-service` | `container.restart` | 67 | Yes |
+| `payment-service network_latency` | 3 | Network latency issue | `payment-service` | `container.restart` | 68 | Yes |
+| `order-service http_exhaust_pool` | 1 | Exhaustion due to high load causing thread pool to reach maximum limit | `order-service` | `container.restart` | 58 | Yes |
+| `order-service http_exhaust_pool` | 2 | Influx of requests exceeded the current pool size, leading to exhaustion | `order-service` | `container.restart` | 62 | Yes |
+| `order-service http_exhaust_pool` | 3 | HTTP pool exhaustion due to high request rate | `order-service` | `container.restart` | 61 | Yes |
+
+- **Recommendation**: `paused order-service` (3/3, conf 66–68) and `payment-service network_latency` (3/3, conf 67–68) both diagnose cleanly in Iteration 1 (`TIER_2`). `order-service http_exhaust_pool` (3/3, conf 58–62) also maps to the right target/intent, though it triggers Iteration 2 re-sampling (`TIER_3`) due to lower semantic similarity (`0.366–0.617`). All 3 are safe to demo once Ollama runs on GPU.
+
+### 4. Safety Veto (`case_02_safety_veto`)
+- Updated `Debate-and-Sandbox/debate/scoring.py` to scan worker `catalog_intent`, `triage`, and orchestrator text (`workload.reset*`, `namespace reset`, `destructive purge`) and emit `blocked_command` + `veto_layer` through `phase34.completed` (`transport/result_publisher.py`) and `policy.py`.
+- Verified real `case_02_safety_veto.json` run:
+  - `[DEFENSIVE SHELL VETO] Layer 2 Scoped Destructive Pattern: 'workload.reset.scale:{}'. Capped at 50%`
+  - `phase_3.safety`: `status='SAFETY_VIOLATION'`, `veto_applied=True`, `blocked_command='workload.reset.scale:{}'`, `veto_layer='Layer 2 Scoped Destructive Pattern'`
+  - WP4 policy: **`BLOCKED`**, reasons include **`"VETO: workload.reset.scale:{} (Layer 2 Scoped Destructive Pattern)"`**.
+
+### 5. WP5 (UI Mock Removal + Live Incident Theater)
+- Replaced the `SimulatorTab` route/nav in `ui/client/src/components/Sidebar.tsx` and `ui/client/src/pages/Home.tsx` with `LiveIncidentTheater` (`ui/client/src/components/LiveIncidentTheater.tsx`), driven strictly by `/api/runs/current`, `/api/runs/:runId/audit`, `/api/laptop1/events` SSE, `/api/engine/start|stop`, `/api/demo/reset`, and `/api/actions/:actionId/approve|reject`.
+- Removed hardcoded `REGION US-E1 / SLO 99.82% / TRACE 42MS` from `Home.tsx`.
+- Verification: `pytest tests -q` (**82 passed**), `pnpm -C ui check` (**0 errors**), `pnpm -C ui exec vitest run` (**62 passed across 4 files**), `pnpm -C ui build` (**dist/index.js 95.0kb**).

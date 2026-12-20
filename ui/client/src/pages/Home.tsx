@@ -4,7 +4,7 @@ import { Sidebar } from '../components/Sidebar';
 import { ChatArea } from '../components/ChatArea';
 import { ChatInputBar } from '../components/ChatInputBar';
 import { TopologyDashboard } from '../components/TopologyDashboard';
-import { SimulatorTab } from '../components/SimulatorTab';
+import { LiveIncidentTheater } from '../components/LiveIncidentTheater';
 import { BusinessImpactTab } from '../components/BusinessImpactTab';
 import { MissionControlDashboard } from '../components/MissionControlDashboard';
 import { IncidentCenter } from '../components/IncidentCenter';
@@ -27,9 +27,9 @@ export default function Home() {
   const [viewMode, setViewMode] = useState<
     'chat' |
     'mission-control' |
+    'live-theater' |
     'incidents' |
     'dashboard' |
-    'simulator' |
     'business-impact' |
     'infrastructure' |
     'audit' |
@@ -37,7 +37,7 @@ export default function Home() {
     'learning' |
     'policy' |
     'reports'
-  >('mission-control');
+  >('live-theater');
   const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
   const [userEmail, setUserEmail] = useState('sarah.jenkins.sre@gmail.com');
   const [isLoggedIn, setIsLoggedIn] = useState(true);
@@ -123,9 +123,8 @@ export default function Home() {
               <span className="mono-label text-[#FFFFFF] truncate">Live control plane / {viewMode === 'chat' ? 'incident analysis' : viewMode.replace('-', ' ')}</span>
             </div>
             <div className="hidden sm:flex items-center gap-4 text-[10px] font-mono text-[#FFFFFF]/80">
-              <span>REGION <strong className="text-[#00E5FF]">US-E1</strong></span>
-              <span>SLO <strong className="text-[#00E5FF]">99.82%</strong></span>
-              <span>TRACE <strong className="text-[#00E5FF]">42MS</strong></span>
+              <span>CONTROL PLANE <strong className="text-[#00E5FF]">AUTOSRE</strong></span>
+              <span>STREAM <strong className="text-[#00E5FF]">SSE + NATS</strong></span>
             </div>
           </div>
           {viewMode === 'chat' && (
@@ -152,9 +151,9 @@ export default function Home() {
             </div>
           )}
 
-          {viewMode === 'simulator' && (
+          {viewMode === 'live-theater' && (
             <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <SimulatorTab />
+              <LiveIncidentTheater />
             </div>
           )}
 
