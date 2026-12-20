@@ -41,6 +41,36 @@ if (Test-Path $DemoEnvPath) {
     }
 }
 if (-not $env:PORT) { $env:PORT = if ($env:UI_PORT) { $env:UI_PORT } else { "3001" } }
+if (-not $env:AUTOSRE_NATS_URL) { $env:AUTOSRE_NATS_URL = "nats://127.0.0.1:4222" }
+
+Write-Host "[config] AUTOSRE_NATS_URL=$($env:AUTOSRE_NATS_URL)" -ForegroundColor Cyan
+try {
+    $natsUri = [Uri]$env:AUTOSRE_NATS_URL
+    $natsHost = $natsUri.Host
+    $natsPort = if ($natsUri.Port -gt 0) { $natsUri.Port } else { 4222 }
+} catch {
+    throw "Invalid AUTOSRE_NATS_URL '$($env:AUTOSRE_NATS_URL)'. Expected nats://<host>:4222"
+}
+$natsDeadline = (Get-Date).AddSeconds(10)
+$natsConnected = $false
+while ((Get-Date) -lt $natsDeadline) {
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    try {
+        $iar = $tcp.BeginConnect($natsHost, $natsPort, $null, $null)
+        if ($iar.AsyncWaitHandle.WaitOne(1000, $false) -and $tcp.Connected) {
+            $natsConnected = $true
+            $tcp.EndConnect($iar)
+            break
+        }
+    } catch {
+    } finally {
+        $tcp.Dispose()
+    }
+    Start-Sleep -Milliseconds 500
+}
+if (-not $natsConnected) {
+    throw "Cannot connect to NATS at $($env:AUTOSRE_NATS_URL) ($($natsHost):$($natsPort)) within 10s. Start NATS or update AUTOSRE_NATS_URL in config/demo.env."
+}
 
 function Assert-LastExitCode {
     param([string]$Operation)

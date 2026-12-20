@@ -14,6 +14,13 @@ Base commit: `tcp_aum` `integration/ui-laptop1-live-sync` @ `306c10a` (with unco
 | `ui` unit tests | `pnpm -C ui exec vitest run` | **60 passed** (2 files) | `adapter.test.ts` (35), `events.test.ts` (25) |
 | `ui` build | `pnpm -C ui build` | **Passed** (exit 0) | `vite build` + `esbuild` (`dist/index.js` 87.3kb) |
 
+### Laptop 2 (`Debate-and-Sandbox`) Full Test Baseline (`.venv` with `debate/requirements.txt`, `Arse_shadow/requirements.txt`, `nats-py`)
+
+| Branch | Command | Result | Notes |
+|---|---|---|---|
+| `final` @ `c117d8e` (untouched worktree) | `.venv\Scripts\python.exe -m pytest -q` | **238 passed, 3 skipped, 6 errors** | All 6 errors are `FileNotFoundError` in `tests/transport/test_result_builder.py` for gitignored local `reports/verify_44da93e0765a47a0902be74e08377a53/cases/order-service_51/phase34_report.json`. |
+| `demo/live-streaming` @ `611607d` | `.venv\Scripts\python.exe -m pytest -q` | **238 passed, 3 skipped, 6 errors** | Identical 6 `test_result_builder.py` setup errors; updated `target_report` fixture on `demo/live-streaming` to `pytest.skip(...)` when the local `reports/` file is absent. |
+
 ---
 
 ## WP0 Notes

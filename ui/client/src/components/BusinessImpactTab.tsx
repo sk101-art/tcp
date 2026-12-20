@@ -71,7 +71,12 @@ export const BusinessImpactTab: React.FC = () => {
       try {
         // Check engine health
         const healthRes = await fetch('/api/business/health');
-        setEngineHealth(healthRes.ok);
+        const healthData = healthRes.ok ? await healthRes.json().catch(() => null) : null;
+        const isHealthy = Boolean(healthRes.ok && healthData?.status === 'healthy');
+        setEngineHealth(isHealthy);
+        if (!isHealthy) {
+          setError('Business engine offline');
+        }
 
         // Fetch business profile
         const profileRes = await fetch('/api/business/profile');
@@ -94,7 +99,8 @@ export const BusinessImpactTab: React.FC = () => {
           setError('Business profile not configured. Please upload configuration.');
         }
       } catch (err) {
-        setError(`Failed to load business profile: ${err}`);
+        setEngineHealth(false);
+        setError('Business engine offline');
       } finally {
         setLoading(false);
       }
@@ -156,7 +162,7 @@ export const BusinessImpactTab: React.FC = () => {
           {engineHealth === false && (
             <span className="flex items-center gap-2 rounded-full border border-[#EF4444]/70 bg-[#EF4444]/15 px-3 py-1.5 font-mono text-[10px] text-[#EF4444]">
               <AlertCircle className="h-3 w-3" />
-              Business Engine offline
+              Business engine offline
             </span>
           )}
           {engineHealth === true && (
