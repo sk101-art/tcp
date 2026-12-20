@@ -202,8 +202,12 @@ class EngineController:
                 except Exception as e:
                     logger.warning(f"Could not remove temp DB {tmp_db}: {e}")
 
-        # 2. Recover chaos target to healthy baseline
+        # 2. Recover chaos target & Postgres settings to healthy baseline
         self._rollback_chaos()
+        try:
+            self.live_executor.rollback_postgres_settings()
+        except Exception as exc:
+            logger.warning(f"Postgres settings rollback warning: {exc}")
 
         # 3. Clear in-memory current run pointers
         self.current_run_id = None
@@ -493,6 +497,11 @@ class EngineController:
     async def _execute_and_verify(self, action_id: str) -> Dict[str, Any]:
         rec = self._actions[action_id]
         decision = rec["decision"]
+        primary_target = next(
+            (s.get("target") for s in decision.plan if s.get("type") != "manual_step" and s.get("target")),
+            decision.incident_id.split("_")[0] if decision.incident_id else "postgres-db",
+        )
+        before_check = self._infra_snapshot or verify_infrastructure(primary_target)
         exec_res = await self.live_executor.execute_plan(
             action_id=action_id,
             plan=decision.plan,
@@ -506,11 +515,11 @@ class EngineController:
         if exec_res.get("status") == "ALREADY_EXECUTED":
             return rec
 
-        primary_target = next(
-            (s.get("target") for s in decision.plan if s.get("type") != "manual_step" and s.get("target")),
-            decision.incident_id.split("_")[0] if decision.incident_id else "postgres-db",
-        )
-        before_snap = (self._infra_snapshot or {}).get("snapshot") if self._infra_snapshot else None
+        def _rollback_all() -> Dict[str, Any]:
+            pg_res = self.live_executor.rollback_postgres_settings()
+            self._rollback_chaos()
+            return {"postgres_reset": pg_res, "chaos_reconciled": True}
+
         rec_res = await verify_recovery(
             action_id=action_id,
             target=primary_target,
@@ -518,7 +527,9 @@ class EngineController:
             correlation_id=decision.correlation_id,
             run_id=rec.get("run_id"),
             detected_at=rec.get("detected_at"),
-            before_snapshot=before_snap,
+            before_check=before_check,
+            before_snapshot=before_check.get("snapshot"),
+            rollback_fn=_rollback_all,
             publisher=self._nats_client,
             audit_store=self.audit_store,
             root_event_id=self.current_root_event_id,

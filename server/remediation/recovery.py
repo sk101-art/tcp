@@ -67,17 +67,49 @@ def verify_infrastructure(
     if target in SERVICE_ACTUATOR_PORTS:
         actuator_ok = snap.get("actuator_health") == "UP"
 
+    prom_5xx = snap.get("http_5xx_rate_1m")
+    prom_lat = snap.get("http_avg_latency_s")
+    metrics_breached = bool(
+        (prom_5xx is not None and prom_5xx > 0.05)
+        or (prom_lat is not None and prom_lat > 1.0)
+    )
+
     if target in SERVICE_ACTUATOR_PORTS:
-        healthy = actuator_ok or docker_ok
+        healthy = actuator_ok and docker_ok and not metrics_breached
     else:
-        healthy = docker_ok or bool(snap.get("prometheus_reachable") and (snap.get("up") or 0) > 0)
+        healthy = (docker_ok or bool(snap.get("prometheus_reachable") and (snap.get("up") or 0) > 0)) and not metrics_breached
 
     return {
         "target": target,
         "healthy": healthy,
+        "degraded": not healthy,
         "docker_status": docker_status,
         "snapshot": snap,
     }
+
+
+def _is_before_degraded(
+    before_check: Optional[Dict[str, Any]],
+    before_snapshot: Optional[Dict[str, Any]],
+) -> bool:
+    """Return True only when pre-remediation check or metrics show degradation/threshold breach."""
+    if before_check is not None:
+        if "healthy" in before_check:
+            return not bool(before_check["healthy"])
+        if "degraded" in before_check:
+            return bool(before_check["degraded"])
+    if before_snapshot is not None:
+        if before_snapshot.get("degraded") is True or before_snapshot.get("healthy") is False:
+            return True
+        if before_snapshot.get("actuator_health") == "DOWN":
+            return True
+        if (before_snapshot.get("http_5xx_rate_1m") or 0) > 0.05:
+            return True
+        if (before_snapshot.get("http_avg_latency_s") or 0) > 1.0:
+            return True
+        if before_snapshot.get("up") == 0:
+            return True
+    return False
 
 
 async def verify_recovery(
@@ -88,6 +120,7 @@ async def verify_recovery(
     correlation_id: str = "",
     run_id: Optional[str] = None,
     detected_at: Optional[str] = None,
+    before_check: Optional[Dict[str, Any]] = None,
     before_snapshot: Optional[Dict[str, Any]] = None,
     timeout_seconds: float = 90.0,
     poll_interval_seconds: float = 5.0,
@@ -100,13 +133,38 @@ async def verify_recovery(
 ) -> Dict[str, Any]:
     """
     Poll health up to `timeout_seconds` (default 90s), measure MTTR,
+    refuse to report VERIFIED unless `before` proves degradation (else NOT_APPLICABLE),
     publish autosre.recovery.verified.v1 or rollback + autosre.recovery.failed.v1,
     and publish RL feedback to autosre.rl.laptop2.feedback.v1.
     """
     checker = health_checker or verify_infrastructure
     start_wall = time.time()
     baseline_ts = _parse_iso_ts(detected_at) or start_wall
-    before = before_snapshot if before_snapshot is not None else checker(target).get("snapshot", {})
+    if before_check is None and before_snapshot is None:
+        before_check = checker(target)
+    before = before_snapshot if before_snapshot is not None else (before_check or {}).get("snapshot", {})
+
+    if not _is_before_degraded(before_check, before_snapshot):
+        na_payload: Dict[str, Any] = {
+            "action_id": action_id,
+            "incident_id": incident_id,
+            "correlation_id": correlation_id,
+            "target": target,
+            "status": "NOT_APPLICABLE",
+            "reason": "No pre-remediation degradation or threshold breach observed",
+            "mttr_seconds": None,
+            "before": before,
+            "after": before,
+        }
+        if audit_store is not None:
+            audit_store.record(
+                event_type="autosre.recovery.not_applicable.v1",
+                correlation_id=correlation_id or None,
+                action_id=action_id,
+                payload=na_payload,
+                run_id=run_id,
+            )
+        return na_payload
 
     deadline = time.monotonic() + timeout_seconds
     latest_check: Dict[str, Any] = {"target": target, "healthy": False, "snapshot": {}}

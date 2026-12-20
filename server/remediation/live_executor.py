@@ -261,6 +261,7 @@ class LiveExecutor:
         self._runner = runner
         self._lock = threading.Lock()
         self._executed_action_ids: Set[str] = set()
+        self._applied_pg_settings: List[Dict[str, Any]] = []
 
     def resolve_compose_containers(self) -> Dict[str, str]:
         """Resolve compose service -> container name via `docker compose ps --format json`."""
@@ -308,6 +309,80 @@ class LiveExecutor:
     def has_executed(self, action_id: str) -> bool:
         with self._lock:
             return action_id in self._executed_action_ids
+
+    def _psql_scalar(self, container_name: str, sql: str) -> Optional[str]:
+        cmd = [
+            "docker",
+            "exec",
+            container_name,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "postgres",
+            "-tAc",
+            sql,
+        ]
+        proc = self._runner(cmd, capture_output=True, text=True, timeout=15, check=False)
+        if proc.returncode != 0:
+            return None
+        val = (proc.stdout or "").strip()
+        return val.splitlines()[0].strip() if val else None
+
+    @staticmethod
+    def _pg_values_match(setting_name: str, requested: str, observed: Optional[str]) -> bool:
+        if observed is None:
+            return False
+        req = str(requested).strip().lower()
+        obs = str(observed).strip().lower()
+        if req == obs:
+            return True
+        if setting_name == "statement_timeout":
+            req_ms = _parse_timeout_ms(req)
+            obs_ms = _parse_timeout_ms(obs)
+            return req_ms is not None and obs_ms is not None and req_ms == obs_ms
+        return False
+
+    def rollback_postgres_settings(self) -> List[Dict[str, Any]]:
+        """Restore any modified Postgres settings via ALTER SYSTEM RESET (+ restart if postmaster)."""
+        with self._lock:
+            pending = list(self._applied_pg_settings)
+            self._applied_pg_settings.clear()
+        results: List[Dict[str, Any]] = []
+        needs_restart_containers: Set[str] = set()
+        for item in pending:
+            container_name = item["container"]
+            setting_name = item["setting_name"]
+            cmd_reset = [
+                "docker",
+                "exec",
+                container_name,
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "postgres",
+                "-c",
+                f"ALTER SYSTEM RESET {setting_name};",
+            ]
+            proc_reset = self._runner(cmd_reset, capture_output=True, text=True, timeout=20, check=False)
+            self._psql_scalar(container_name, "SELECT pg_reload_conf();")
+            if item.get("pg_context") == "postmaster" and item.get("restarted"):
+                needs_restart_containers.add(item.get("target", "postgres-db"))
+            results.append({
+                "setting_name": setting_name,
+                "original_value": item.get("original_value"),
+                "reset_returncode": proc_reset.returncode,
+            })
+        for target in needs_restart_containers:
+            self._runner(
+                ["docker", "compose", "-f", str(self.compose_file), "restart", target],
+                capture_output=True,
+                text=True,
+                timeout=45,
+                check=False,
+            )
+        return results
 
     def _run_step(self, step: Dict[str, Any], container_map: Dict[str, str]) -> Dict[str, Any]:
         stype = step.get("type")
@@ -374,6 +449,15 @@ class LiveExecutor:
         if stype == "postgres_setting":
             setting_name = step["setting_name"]
             value = step["value"]
+            original_value = self._psql_scalar(container_name, f"SHOW {setting_name};")
+            pg_context = (
+                self._psql_scalar(
+                    container_name,
+                    f"SELECT context FROM pg_settings WHERE name = '{setting_name}';",
+                )
+                or ""
+            ).lower()
+
             sql = f"ALTER SYSTEM SET {setting_name} = '{value}';"
             cmd_set = [
                 "docker",
@@ -395,33 +479,76 @@ class LiveExecutor:
                     "container": container_name,
                     "setting_name": setting_name,
                     "value": value,
+                    "original_value": original_value,
+                    "pg_context": pg_context,
                     "status": "FAILED",
                     "returncode": proc_set.returncode,
                     "stderr": (proc_set.stderr or "")[-500:],
                 }
-            cmd_reload = [
-                "docker",
-                "exec",
-                container_name,
-                "psql",
-                "-U",
-                "postgres",
-                "-d",
-                "postgres",
-                "-c",
-                "SELECT pg_reload_conf();",
-            ]
-            proc_reload = self._runner(cmd_reload, capture_output=True, text=True, timeout=20, check=False)
+
+            restarted = False
+            if pg_context == "postmaster" and step.get("restart_on_postmaster"):
+                proc_restart = self._runner(
+                    ["docker", "compose", "-f", str(self.compose_file), "restart", target],
+                    capture_output=True,
+                    text=True,
+                    timeout=45,
+                    check=False,
+                )
+                restarted = proc_restart.returncode == 0
+                proc_reload_rc = proc_restart.returncode
+                reload_stderr = proc_restart.stderr or ""
+            else:
+                cmd_reload = [
+                    "docker",
+                    "exec",
+                    container_name,
+                    "psql",
+                    "-U",
+                    "postgres",
+                    "-d",
+                    "postgres",
+                    "-c",
+                    "SELECT pg_reload_conf();",
+                ]
+                proc_reload = self._runner(cmd_reload, capture_output=True, text=True, timeout=20, check=False)
+                proc_reload_rc = proc_reload.returncode
+                reload_stderr = proc_reload.stderr or ""
+
+            verified_value = self._psql_scalar(container_name, f"SHOW {setting_name};")
+            changed = self._pg_values_match(setting_name, value, verified_value)
+
+            with self._lock:
+                self._applied_pg_settings.append({
+                    "target": target,
+                    "container": container_name,
+                    "setting_name": setting_name,
+                    "original_value": original_value,
+                    "pg_context": pg_context,
+                    "restarted": restarted,
+                })
+
+            if changed and proc_reload_rc == 0:
+                step_status = "SUCCEEDED"
+            elif pg_context == "postmaster":
+                step_status = "PENDING_RESTART"
+            else:
+                step_status = "FAILED"
+
             return {
                 "type": stype,
                 "target": target,
                 "container": container_name,
                 "setting_name": setting_name,
                 "value": value,
-                "status": "SUCCEEDED" if proc_reload.returncode == 0 else "FAILED",
-                "returncode": proc_reload.returncode,
+                "original_value": original_value,
+                "verified_value": verified_value,
+                "pg_context": pg_context,
+                "restarted": restarted,
+                "status": step_status,
+                "returncode": proc_reload_rc,
                 "stdout": (proc_set.stdout or "")[-300:],
-                "stderr": (proc_reload.stderr or "")[-300:],
+                "stderr": reload_stderr[-300:],
             }
 
         return {"type": stype, "status": "SKIPPED_MANUAL_STEP"}
@@ -461,8 +588,15 @@ class LiveExecutor:
             elif res["status"] in ("FAILED", "REJECTED_TARGET"):
                 any_failed = True
 
+        has_pending_restart = any(s.get("status") == "PENDING_RESTART" for s in step_results)
         overall_status = (
-            "FAILED" if any_failed else ("EXECUTED" if executed_count > 0 else "NO_EXECUTABLE_STEPS")
+            "FAILED"
+            if any_failed
+            else (
+                "PENDING_RESTART"
+                if has_pending_restart and executed_count == 0
+                else ("EXECUTED" if executed_count > 0 else "NO_EXECUTABLE_STEPS")
+            )
         )
         payload = {
             "action_id": action_id,

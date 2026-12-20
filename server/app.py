@@ -56,6 +56,7 @@ async def handle_stop(request: web.Request) -> web.Response:
 
 
 @routes.post("/api/engine/reset")
+@routes.post("/api/demo/reset")
 async def handle_reset(request: web.Request) -> web.Response:
     try:
         res = await controller.reset_engine()

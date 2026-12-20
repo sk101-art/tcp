@@ -226,15 +226,18 @@ def test_recovery_verified_and_failed_publish_events_and_rl_feedback(tmp_path):
     audit = RemediationAuditStore(audit_dir=tmp_path / "audit")
     checks = iter([
         {"target": "postgres-db", "healthy": False, "snapshot": {"up": 0}},
+        {"target": "postgres-db", "healthy": False, "snapshot": {"up": 0}},
         {"target": "postgres-db", "healthy": True, "snapshot": {"up": 1}},
     ])
 
+    before_check = next(checks)
     ok_res = asyncio.run(
         verify_recovery(
             action_id="act_rec_1",
             target="postgres-db",
             incident_id="postgres-db_11",
             correlation_id="corr_" + "d" * 32,
+            before_check=before_check,
             timeout_seconds=2.0,
             poll_interval_seconds=0.05,
             health_checker=lambda _t: next(checks),
@@ -255,6 +258,7 @@ def test_recovery_verified_and_failed_publish_events_and_rl_feedback(tmp_path):
             target="postgres-db",
             incident_id="postgres-db_11",
             correlation_id="corr_" + "e" * 32,
+            before_check={"target": "postgres-db", "healthy": False, "snapshot": {"up": 0}},
             timeout_seconds=0.15,
             poll_interval_seconds=0.05,
             health_checker=lambda _t: {"target": "postgres-db", "healthy": False, "snapshot": {"up": 0}},
@@ -267,3 +271,86 @@ def test_recovery_verified_and_failed_publish_events_and_rl_feedback(tmp_path):
     assert rolled_back == ["done"]
     assert [s for s, _ in published] == [AUTOSRE_RECOVERY_FAILED, AUTOSRE_RL_FEEDBACK]
     assert published[1][1]["payload"]["reward"] == -1.0
+
+
+def test_recovery_refuses_verified_when_before_was_healthy(tmp_path):
+    published = []
+
+    class FakePub:
+        async def publish_event(self, subject, env):
+            published.append((subject, env))
+
+    audit = RemediationAuditStore(audit_dir=tmp_path / "audit")
+    na_res = asyncio.run(
+        verify_recovery(
+            action_id="act_rec_healthy",
+            target="order-service",
+            incident_id="order-service_51",
+            correlation_id="corr_" + "f" * 32,
+            before_check={"target": "order-service", "healthy": True, "snapshot": {"actuator_health": "UP"}},
+            timeout_seconds=0.5,
+            poll_interval_seconds=0.05,
+            health_checker=lambda _t: {"target": "order-service", "healthy": True, "snapshot": {"actuator_health": "UP"}},
+            publisher=FakePub(),
+            audit_store=audit,
+        )
+    )
+    assert na_res["status"] == "NOT_APPLICABLE"
+    assert na_res["mttr_seconds"] is None
+    assert published == []
+
+
+def test_postgres_setting_postmaster_pending_restart_vs_verified_and_rollback(tmp_path):
+    sql_log = []
+
+    def fake_runner(cmd, **kwargs):
+        if cmd[:3] == ["docker", "compose", "-f"] and "ps" in cmd:
+            return SimpleNamespace(
+                returncode=0,
+                stdout=json.dumps([{"Service": "postgres-db", "Name": "postgres-db"}]),
+                stderr="",
+            )
+        sql = cmd[-1]
+        sql_log.append(sql)
+        if sql.startswith("SHOW max_connections"):
+            return SimpleNamespace(returncode=0, stdout="100\n", stderr="")
+        if "SELECT context FROM pg_settings" in sql and "max_connections" in sql:
+            return SimpleNamespace(returncode=0, stdout="postmaster\n", stderr="")
+        if sql.startswith("SHOW statement_timeout"):
+            # Return updated value only after ALTER SYSTEM SET ran
+            changed = any("ALTER SYSTEM SET statement_timeout" in s for s in sql_log)
+            return SimpleNamespace(returncode=0, stdout="5s\n" if changed else "0\n", stderr="")
+        if "SELECT context FROM pg_settings" in sql and "statement_timeout" in sql:
+            return SimpleNamespace(returncode=0, stdout="user\n", stderr="")
+        return SimpleNamespace(returncode=0, stdout="OK\n", stderr="")
+
+    executor = LiveExecutor(audit_store=RemediationAuditStore(audit_dir=tmp_path / "audit"), runner=fake_runner)
+
+    # 1. max_connections (postmaster) without restart -> must report PENDING_RESTART, never SUCCEEDED
+    res_pg = asyncio.run(
+        executor.execute_plan(
+            action_id="act_pg_postmaster",
+            plan=[{"type": "postgres_setting", "target": "postgres-db", "setting_name": "max_connections", "value": "200"}],
+        )
+    )
+    assert res_pg["status"] == "PENDING_RESTART"
+    assert res_pg["steps"][0]["status"] == "PENDING_RESTART"
+    assert res_pg["steps"][0]["original_value"] == "100"
+    assert res_pg["steps"][0]["verified_value"] == "100"
+
+    # 2. statement_timeout (user) -> SHOW verifies 5s == 5000ms -> SUCCEEDED
+    res_st = asyncio.run(
+        executor.execute_plan(
+            action_id="act_pg_user",
+            plan=[{"type": "postgres_setting", "target": "postgres-db", "setting_name": "statement_timeout", "value": "5000ms"}],
+        )
+    )
+    assert res_st["status"] == "EXECUTED"
+    assert res_st["steps"][0]["status"] == "SUCCEEDED"
+    assert res_st["steps"][0]["verified_value"] == "5s"
+
+    # 3. Rollback resets applied settings via ALTER SYSTEM RESET
+    rb = executor.rollback_postgres_settings()
+    assert len(rb) == 2
+    assert any("ALTER SYSTEM RESET max_connections;" in s for s in sql_log)
+    assert any("ALTER SYSTEM RESET statement_timeout;" in s for s in sql_log)

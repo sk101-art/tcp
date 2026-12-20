@@ -95,3 +95,26 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
   - Recovery verification: `VERIFIED`, `mttr_seconds=1.793`, `prometheus_reachable=True`
   - NATS subjects published & received: `autosre.policy.decision.v1`, `autosre.execution.live.v1`, `autosre.recovery.verified.v1`, `autosre.rl.laptop2.feedback.v1`
   - Audit trail entries sharing `correlation_id`: `4`; duplicate execution check: `ALREADY_EXECUTED`.
+
+### WP4 Fixes & Live Verification Updates
+1. **`postgres_setting` verification & rollback**:
+   - `LiveExecutor` now queries `SHOW <name>` and `pg_settings.context` before modifying, runs `ALTER SYSTEM SET` + `pg_reload_conf()`, and checks `SHOW <name>` after: `postmaster` settings (`max_connections`) without a restart report `PENDING_RESTART` (never `SUCCEEDED`); `user`/`sighup` settings (`statement_timeout`) report `SUCCEEDED` only when `SHOW` matches. Original values are tracked for `ALTER SYSTEM RESET` rollback and `/api/demo/reset`.
+2. **Recovery degradation proof**:
+   - `verify_recovery` now checks pre-remediation health/metrics (`before_check` / `before_snapshot`) and refuses to report `VERIFIED` unless degradation was observed (`NOT_APPLICABLE` otherwise).
+3. **Live Docker fault injection & failure path (`order-service`, `chaos_orchestrator.py`, NATS `127.0.0.1:4222`)**:
+   - **Success path**: Baseline `order-service` `/actuator/health` `UP` -> injected `pause_container` -> `before_degraded=True` (`actuator=DOWN`) -> `AUTO` policy (`recover_chaos` + `restart_service`) -> `recovery=VERIFIED`, `mttr_seconds=38.973`, `after_actuator=UP`.
+   - **Failure path**: Injected `pause_container` -> `before_degraded=True` (`actuator=DOWN`) -> ineffective fix (`restart_service` on `redis`) -> timeout -> `autosre.recovery.failed.v1` + negative RL feedback + `rollback_rc=0` (`chaos_orchestrator.py --recover`).
+4. **`REPORT_MISMATCH` & `phase4.stage` streaming timing**:
+   - Confirmed pre-existing on `Debate-and-Sandbox` branch `final`: `run_mvp_pipeline.py` lines 854-857 rewrite `case_XX_<name>` -> `case_XX`, while `processing_worker.py` requires `report_case_id == incident_id`. Running with `incident_id="case_01"` / `"case_11"` passed `REPORT_MISMATCH` (both stopped at `NO_SUPPORTED_ACTION` with `qwen2.5:7b` returning `phase3_confidence.score=0.0`); fixed null-subdict crash in `transport/report_indexer.py` (`0ae1308`).
+   - Verified `run_phase4_pipeline` against `shadow-postgres-db` (`shadow-net`) with `LiveStreamEventPublisher` over NATS (`autosre.phase4.stage.v1`); all 8 stages streamed live as each stage executed:
+
+| Seq | Stage | Status | Emit Time (UTC) | NATS Recv Time (UTC) | Delta (s) |
+|---|---|---|---|---|---|
+| 1 | `attestation` | `ATTESTED` | `11:06:33.713304Z` | `11:06:33.799240Z` | **0.0859** |
+| 2 | `fault_setup` | `NOT_RUN` | `11:06:33.797117Z` | `11:06:33.799802Z` | **0.0027** |
+| 3 | `before_observations` | `CAPTURED` | `11:06:33.968660Z` | `11:06:33.971511Z` | **0.0029** |
+| 4 | `execution` | `SUCCESS` | `11:06:34.229040Z` | `11:06:34.232351Z` | **0.0033** |
+| 5 | `after_observations` | `CAPTURED` | `11:06:34.485089Z` | `11:06:34.488171Z` | **0.0031** |
+| 6 | `verification` | `FAILED` | `11:06:34.719963Z` | `11:06:34.722498Z` | **0.0025** |
+| 7 | `rollback` | `COMPLETED` | `11:06:34.960569Z` | `11:06:34.963263Z` | **0.0027** |
+| 8 | `cleanup` | `COMPLETED` | `11:06:34.961078Z` | `11:06:34.963263Z` | **0.0022** |
