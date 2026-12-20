@@ -301,3 +301,31 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
 - Reverted hardcoded `max_reconnect_attempts=2` in `Debate-and-Sandbox/shared/event_publisher.py`; now configurable via `AUTOSRE_NATS_MAX_RECONNECT` (set only in `tests/transport/test_processing_worker.py`).
 - **WP5**: Replaced `SimulatorTab` in `Sidebar.tsx`/`Home.tsx` with `LiveIncidentTheater.tsx` (SSE `phase3.debate.turn` + `phase4.stage`, policy gate + `VETO:`/`mismatch` reasons + Approve/Reject buttons, measured MTTR/before-after actuator & PromQL, Start/Stop/Reset controls).
 - **Checks**: `pytest tests -q` -> **`82 passed`**; `pnpm -C ui check` -> **0 errors**; `pnpm -C ui exec vitest run` -> **`62 passed (4 files)`**; `pnpm -C ui build` -> **`dist/index.js 95.0kb`**.
+
+### 6. GPU Benchmark: `DEBATE_ORCHESTRATOR_MODEL=qwen2.5:3b` vs `qwen2.5:7b` (RTX 3050, 4 GB VRAM)
+- **Ollama GPU Verification**:
+  - `DEBATE_ORCHESTRATOR_MODEL=qwen2.5:3b`: `qwen2.5:3b` stays **`100% GPU`** (`12.09s–30.02s` per debate, 9/9 match).
+  - `DEBATE_ORCHESTRATOR_MODEL=qwen2.5:7b`: `qwen2.5:7b` spills across CPU/GPU (**`52%/48% CPU/GPU`**), taking **`46.41s–118.69s`** per debate (3–4x slower) with the same 9/9 accuracy/confidence.
+
+| Orch Model | Scenario | Run | Duration (s) | `ollama ps` `PROCESSOR` | AI Target | Typed Intent | Conf | Match |
+|---|---|---|---|---|---|---|---|---|
+| `qwen2.5:3b` | `paused order-service` | 1 | 30.02 | `qwen2.5:3b=100% GPU` | `order-service` | `container.restart` | 66 | Yes |
+| `qwen2.5:3b` | `paused order-service` | 2 | 27.04 | `qwen2.5:3b=100% GPU` | `order-service` | `container.restart` | 68 | Yes |
+| `qwen2.5:3b` | `paused order-service` | 3 | 23.57 | `qwen2.5:3b=100% GPU` | `order-service` | `container.restart` | 67 | Yes |
+| `qwen2.5:3b` | `payment-service network_latency` | 1 | 12.09 | `qwen2.5:3b=100% GPU` | `payment-service` | `container.restart` | 68 | Yes |
+| `qwen2.5:3b` | `payment-service network_latency` | 2 | 16.17 | `qwen2.5:3b=100% GPU` | `payment-service` | `container.restart` | 68 | Yes |
+| `qwen2.5:3b` | `payment-service network_latency` | 3 | 16.39 | `qwen2.5:3b=100% GPU` | `payment-service` | `container.restart` | 68 | Yes |
+| `qwen2.5:3b` | `order-service http_exhaust_pool` | 1 | 27.18 | `qwen2.5:3b=100% GPU` | `order-service` | `container.restart` | 61 | Yes |
+| `qwen2.5:3b` | `order-service http_exhaust_pool` | 2 | 25.14 | `qwen2.5:3b=100% GPU` | `order-service` | `container.restart` | 61 | Yes |
+| `qwen2.5:3b` | `order-service http_exhaust_pool` | 3 | 21.21 | `qwen2.5:3b=100% GPU` | `order-service` | `container.restart` | 60 | Yes |
+| `qwen2.5:7b` | `paused order-service` | 1 | 61.18 | `qwen2.5:7b=52%/48% CPU/GPU` | `order-service` | `container.restart` | 66 | Yes |
+| `qwen2.5:7b` | `paused order-service` | 2 | 67.59 | `qwen2.5:7b=52%/48% CPU/GPU` | `order-service` | `container.restart` | 68 | Yes |
+| `qwen2.5:7b` | `paused order-service` | 3 | 46.41 | `qwen2.5:7b=52%/48% CPU/GPU` | `order-service` | `container.restart` | 68 | Yes |
+| `qwen2.5:7b` | `payment-service network_latency` | 1 | 53.45 | `qwen2.5:7b=52%/48% CPU/GPU` | `payment-service` | `container.restart` | 68 | Yes |
+| `qwen2.5:7b` | `payment-service network_latency` | 2 | 51.46 | `qwen2.5:7b=52%/48% CPU/GPU` | `payment-service` | `container.restart` | 67 | Yes |
+| `qwen2.5:7b` | `payment-service network_latency` | 3 | 51.38 | `qwen2.5:7b=52%/48% CPU/GPU` | `payment-service` | `container.restart` | 66 | Yes |
+| `qwen2.5:7b` | `order-service http_exhaust_pool` | 1 | 101.35 | `qwen2.5:7b=52%/48% CPU/GPU` | `order-service` | `container.restart` | 63 | Yes |
+| `qwen2.5:7b` | `order-service http_exhaust_pool` | 2 | 114.00 | `qwen2.5:7b=52%/48% CPU/GPU` | `order-service` | `container.restart` | 61 | Yes |
+| `qwen2.5:7b` | `order-service http_exhaust_pool` | 3 | 118.69 | `qwen2.5:7b=52%/48% CPU/GPU` | `order-service` | `container.restart` | 61 | Yes |
+
+- **Single-laptop recommendation**: Use **`DEBATE_ORCHESTRATOR_MODEL=qwen2.5:3b`** on this 4 GB RTX 3050 laptop (`100% GPU`, `12–30s` per debate, zero CPU spill, identical `9/9` diagnosis match).

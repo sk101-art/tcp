@@ -355,7 +355,10 @@ export const LiveIncidentTheater: React.FC = () => {
               <div className="flex items-center justify-between">
                 <span className="font-bold">Decision: {decision.decision}</span>
                 <span className="text-zinc-400">
-                  {decision.action_id} • {decision.approval_status}
+                  {decision.action_id} •{' '}
+                  {decision.decision === 'NEEDS_APPROVAL' && decision.approval_status === 'PENDING_APPROVAL'
+                    ? 'Human approval required'
+                    : decision.approval_status}
                 </span>
               </div>
               <ul className="space-y-1 text-zinc-300 list-disc pl-4">
