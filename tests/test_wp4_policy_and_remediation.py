@@ -354,3 +354,34 @@ def test_postgres_setting_postmaster_pending_restart_vs_verified_and_rollback(tm
     assert len(rb) == 2
     assert any("ALTER SYSTEM RESET max_connections;" in s for s in sql_log)
     assert any("ALTER SYSTEM RESET statement_timeout;" in s for s in sql_log)
+
+
+def test_policy_not_applicable_and_diagnosis_mismatch_require_approval():
+    # 1. Shadow NOT_APPLICABLE -> NEEDS_APPROVAL (never AUTO, never BLOCKED)
+    na_dec = evaluate_policy(_base_result(shadow_status="VERIFIED", verification_status="NOT_APPLICABLE"))
+    assert na_dec.decision == DECISION_NEEDS_APPROVAL
+    assert any("NOT_APPLICABLE" in r for r in na_dec.reasons)
+
+    # 2. AI diagnosis mismatch (postgres fix for paused order-service) -> NEEDS_APPROVAL + mismatch reason + provenance
+    mismatch_dec = evaluate_policy(
+        _base_result(),
+        chaos_context={"fault_name": "pause_container", "target": "order-service"},
+    )
+    assert mismatch_dec.decision == DECISION_NEEDS_APPROVAL
+    assert any("AI-proposed:" in r and "fault rollback:" in r for r in mismatch_dec.reasons)
+    assert any("AI diagnosis mismatch" in r for r in mismatch_dec.reasons)
+
+
+def test_select_incidents_raises_when_injected_fault_not_detected():
+    from scripts.laptop1_incident_publisher import select_incidents
+
+    dataset = {
+        "incidents": [
+            {"incident_event": {"incident_id": "redis_1", "target_service": "redis"}}
+        ]
+    }
+    with pytest.raises(ValueError, match="injected fault not detected"):
+        select_incidents(dataset, None, False, target_service="order-service")
+
+    matched = select_incidents(dataset, None, False, target_service="redis")
+    assert matched[0]["incident_event"]["incident_id"] == "redis_1"

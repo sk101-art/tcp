@@ -123,9 +123,18 @@ def _extract_policy_inputs(result: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(raw_conf, dict):
         raw_conf = raw_conf.get("final_confidence") or raw_conf.get("score")
 
+    verification_status = str(
+        result.get("verification_status")
+        or phase4.get("verification_status")
+        or (phase4.get("verification") or {}).get("status")
+        or (result.get("verification") or {}).get("status")
+        or ""
+    ).upper()
+
     return {
         "veto": veto,
         "shadow_status": shadow_status,
+        "verification_status": verification_status,
         "tier": tier,
         "confidence": _normalize_confidence(raw_conf),
         "rl_advisory": result.get("rl_advisory") or result.get("rl2_advisory"),
@@ -159,19 +168,53 @@ def evaluate_policy(
     allowlisted = bool(has_executable and not has_manual)
 
     reasons: List[str] = []
-    shadow_ok = inputs["shadow_status"] in VERIFIED_SHADOW_STATUSES
+    shadow_not_applicable = (
+        inputs["shadow_status"] == "NOT_APPLICABLE"
+        or inputs.get("verification_status") == "NOT_APPLICABLE"
+    )
+    shadow_ok = (inputs["shadow_status"] in VERIFIED_SHADOW_STATUSES) and not shadow_not_applicable
     is_tier_1 = inputs["tier"] in ("TIER_1", "TIER_1_AUTONOMOUS_EXECUTION")
+
+    # Build provenance summary ("AI-proposed: X; fault rollback: Y") and check diagnosis mismatch
+    ai_steps = [s for s in plan if not (chaos_context and s.get("type") == "recover_chaos")]
+    chaos_steps = [s for s in plan if chaos_context and s.get("type") == "recover_chaos"]
+    ai_desc = ", ".join(
+        f"{s.get('type')}({s.get('target', 'unknown')})" for s in ai_steps
+    ) or "none"
+    chaos_desc = ", ".join(
+        f"{s.get('fault_name')}({s.get('target', 'unknown')})" for s in chaos_steps
+    ) or "none"
+    reasons.append(f"AI-proposed: {ai_desc}; fault rollback: {chaos_desc}")
+
+    diagnosis_mismatch = False
+    if chaos_context and chaos_context.get("target") and ai_steps:
+        aliases = {str(k).lower(): str(v).lower() for k, v in (cfg.get("target_aliases") or {}).items()}
+        raw_chaos_t = str(chaos_context["target"]).strip().lower()
+        chaos_target = aliases.get(raw_chaos_t, raw_chaos_t)
+        ai_targets = {str(s.get("target")).strip().lower() for s in ai_steps if s.get("target")}
+        if ai_targets and chaos_target not in ai_targets:
+            diagnosis_mismatch = True
+            reasons.append(
+                f"AI diagnosis mismatch: fault on {chaos_target}, AI proposed {', '.join(sorted(ai_targets))}"
+            )
 
     if inputs["veto"]:
         decision = DECISION_BLOCKED
         approval_status = "BLOCKED"
         reasons.append("Safety veto active")
-    elif not shadow_ok:
+    elif not shadow_ok and not shadow_not_applicable:
         decision = DECISION_BLOCKED
         approval_status = "BLOCKED"
         reasons.append(
             f"Shadow verification not verified (status={inputs['shadow_status'] or 'MISSING'})"
         )
+    elif shadow_not_applicable:
+        decision = DECISION_NEEDS_APPROVAL
+        approval_status = "PENDING_APPROVAL"
+        reasons.append("Shadow verification NOT_APPLICABLE (fault not reproduced in shadow)")
+    elif diagnosis_mismatch:
+        decision = DECISION_NEEDS_APPROVAL
+        approval_status = "PENDING_APPROVAL"
     elif is_tier_1 and inputs["confidence"] >= min_confidence and allowlisted:
         decision = DECISION_AUTO
         approval_status = "AUTO_APPROVED"

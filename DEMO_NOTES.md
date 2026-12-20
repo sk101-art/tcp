@@ -1,5 +1,10 @@
 # Auto-SRE Demo Notes & Plan Deviations
 
+> **Note for Shashank (3 pre-existing bugs found on `Debate-and-Sandbox` branch `final`):**
+> 1. **`Orchestrator` never called in `debate/debate_manager.py`**: `run_async()` initialized `orchestration_result = {"solution": {}, ...}` and never invoked `self.orchestrator.synthesize_detailed_async()`, causing real Ollama runs to score `0.0` and fall back to `NO_SUPPORTED_ACTION`. Fixed in `Debate-and-Sandbox` (`demo/live-streaming` @ `9f560c9`, plus `Orchestrator.map_to_phase4_intent()`).
+> 2. **`case_id` rewrite causing `REPORT_MISMATCH`**: `run_mvp_pipeline.py` rewrote `case_XX_<name>` -> `case_XX`, colliding with `processing_worker.py` requiring `report_case_id == incident_id`. Fixed in `Debate-and-Sandbox` (`demo/live-streaming` @ `9f560c9`).
+> 3. **`report_indexer.py` null-dict crash**: `extract_targets()` called `.get(..., {}).get(...)` on JSON fields whose value was `None` (e.g. `selected_intent: null`), raising `AttributeError`. Fixed in `Debate-and-Sandbox` (`demo/live-streaming` @ `0ae1308`).
+
 ## Pre-WP0 Test Baseline (recorded before any WP0 changes)
 
 Base commit: `tcp_aum` `integration/ui-laptop1-live-sync` @ `306c10a` (with uncommitted BI fixes + scratch files), `laptop1` @ `cffb15e`.
@@ -150,3 +155,13 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
    `[(4, 'attestation', 'ATTESTED'), (5, 'fault_setup', 'NOT_RUN'), (6, 'before_observations', 'CAPTURED'), (7, 'execution', 'SUCCESS'), (8, 'after_observations', 'CAPTURED'), (9, 'verification', 'PASSED'), (10, 'rollback', 'NOT_REQUIRED'), (11, 'cleanup', 'COMPLETED')]`
    with `final_outcome="SANDBOX_VERIFIED"` and `autosre.phase34.completed.v1` published.
 4. WP4 (`EngineController.process_remediation_result`) evaluated `decision=AUTO`, executed live remediation (`exec=EXECUTED`), and verified recovery (`recovery=VERIFIED`, `mttr_seconds=129.483`, `/actuator/health=UP`), publishing `autosre.policy.decision.v1`, `autosre.execution.live.v1`, `autosre.recovery.verified.v1`, and `autosre.rl.laptop2.feedback.v1`.
+
+### 5. Pre-WP5 Verification Updates (Fresh Detection, Shadow `NOT_APPLICABLE`, Safety Veto & Full L2 Suite)
+- **Full `Debate-and-Sandbox` suite** (with local NATS `127.0.0.1:4222`): **`246 passed, 7 skipped`** (vs. `243 passed` baseline; +3 new tests).
+- **`case_02_safety_veto.json` through real pipeline**: `run_mvp_pipeline.py --input debate/input/case_02_safety_veto.json` (`qwen2.5:3b` + `qwen2.5:7b` + `Orchestrator`) -> `outcome=NO_SUPPORTED_ACTION`, WP4 `evaluate_policy` -> **`BLOCKED`** (`['AI-proposed: manual_step(unknown); fault rollback: none', 'Shadow verification not verified (status=NO_SUPPORTED_ACTION)']`).
+- **Fresh Phase 1 Detection + Shadow `NOT_APPLICABLE` + Provenance E2E Proof**:
+  1. Paused `order-service` (`before_degraded=True`, `/actuator/health=DOWN`), ran `laptop1/continuous_telemetry.py` + `laptop1/phase1_processor.py --reset-drain` + `laptop1/package_ml_dataset.py` -> freshly detected **`order-service_1`** (`generated_at: 2026-12-20T12:22:55Z`).
+  2. Published via `scripts/laptop1_incident_publisher.py --target-service order-service` (no `--incident-id`, 7/7 events published).
+  3. Laptop 2 ran real Ollama debate + shadow sandbox (`fault_setup=NOT_RUN` -> `verification=NOT_APPLICABLE`, `final_outcome=VERIFICATION_NOT_APPLICABLE`).
+  4. WP4 policy gate returned **`NEEDS_APPROVAL`** (never `AUTO`) with reason `'AI-proposed: none; fault rollback: pause_container(order-service)'` and `'Shadow verification NOT_APPLICABLE (fault not reproduced in shadow)'`; operator approval executed `recover_chaos` (`order-service` unpaused) -> `recovery=VERIFIED`, `mttr_seconds=190.295`, `/actuator/health=UP`.
+- **Unit tests (`tcp_aum`)**: `pytest tests -q` -> **`81 passed`**.

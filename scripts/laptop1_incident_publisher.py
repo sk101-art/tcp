@@ -78,7 +78,12 @@ def load_dataset(dataset_path: Path) -> dict[str, Any]:
     return data
 
 
-def select_incidents(dataset: dict[str, Any], incident_id: str | None, all_new: bool) -> list[dict[str, Any]]:
+def select_incidents(
+    dataset: dict[str, Any],
+    incident_id: str | None,
+    all_new: bool,
+    target_service: str | None = None,
+) -> list[dict[str, Any]]:
     incidents = dataset.get("incidents", [])
     if not incidents:
         raise ValueError("Dataset 'incidents' array is empty")
@@ -91,10 +96,23 @@ def select_incidents(dataset: dict[str, Any], incident_id: str | None, all_new: 
         if target is None:
             raise ValueError(f"Incident ID '{incident_id}' not present in dataset")
         return [copy.deepcopy(target)]
+    elif target_service:
+        norm_target = target_service.strip().lower()
+        matches = [
+            i
+            for i in incidents
+            if str(i.get("incident_event", {}).get("target_service") or "").strip().lower() == norm_target
+            or str(i.get("incident_event", {}).get("incident_id") or "").strip().lower().startswith(f"{norm_target}_")
+        ]
+        if not matches:
+            raise ValueError(
+                f"injected fault not detected: no incident matching target_service='{target_service}' in dataset"
+            )
+        return [copy.deepcopy(matches[-1])]
     elif all_new:
         return [copy.deepcopy(i) for i in incidents]
     else:
-        raise ValueError("Must specify either --incident-id ID or --all-new")
+        raise ValueError("Must specify --incident-id ID, --target-service SERVICE, or --all-new")
 
 
 def construct_event(
@@ -407,7 +425,12 @@ async def run_publisher(args: argparse.Namespace) -> int:
     dataset = load_dataset(dataset_path)
     laptop1_dir = dataset_path.parent.parent if dataset_path.parent.name == "frontend_data" else dataset_path.parent
 
-    selected_entries = select_incidents(dataset, args.incident_id, args.all_new)
+    selected_entries = select_incidents(
+        dataset,
+        args.incident_id,
+        args.all_new,
+        target_service=getattr(args, "target_service", None),
+    )
     state_store = TransportStateStore(args.state_db)
     publisher = EventPublisher(nats_url=args.nats_url)
 
@@ -481,6 +504,7 @@ def main() -> None:
     )
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--incident-id", type=str, help="Specific incident_id to publish")
+    group.add_argument("--target-service", type=str, help="Select freshly detected incident matching target_service")
     group.add_argument("--all-new", action="store_true", help="Publish all new or modified incidents")
     parser.add_argument("--state-db", type=str, default="runtime/laptop1_transport.db", help="Path to SQLite state DB")
     parser.add_argument("--dry-run", action="store_true", help="Validate without publishing to NATS or updating state DB")
