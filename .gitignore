@@ -4,3 +4,5 @@ runtime/
 __pycache__/
 *.pyc
 .pytest_cache/
+laptop1-codex-validation/
+.chroma_memory_db_lease.json

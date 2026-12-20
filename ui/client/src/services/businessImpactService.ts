@@ -90,6 +90,13 @@ export async function fetchIncidentImpact(
   }
 }
 
+export interface IncidentImpactResult {
+  impact: IncidentImpact | null;
+  error?: string;
+  missing_fields?: string[];
+  status?: number;
+}
+
 export async function calculateIncidentImpact(
   incidentData: {
     incident_id: string;
@@ -103,7 +110,7 @@ export async function calculateIncidentImpact(
     auto_sre_elapsed_minutes?: number;
     incident_context?: Record<string, any>;
   }
-): Promise<IncidentImpact | null> {
+): Promise<IncidentImpactResult> {
   try {
     const response = await fetch(
       `${API_BASE}/incidents/${incidentData.incident_id}/calculate-impact`,
@@ -113,16 +120,26 @@ export async function calculateIncidentImpact(
         body: JSON.stringify(incidentData),
       }
     );
+    const data = await response.json().catch(() => ({}));
     if (response.ok) {
-      return await response.json();
+      return { impact: data as IncidentImpact, status: response.status };
     }
-    return null;
-  } catch (error) {
+    return {
+      impact: null,
+      error: data.error || `HTTP ${response.status}`,
+      missing_fields: data.missing_fields,
+      status: response.status,
+    };
+  } catch (error: any) {
     console.error(
       `Error calculating impact for incident ${incidentData.incident_id}:`,
       error
     );
-    return null;
+    return {
+      impact: null,
+      error: error?.message || 'Network error while calling Business Impact calculation',
+      status: 500,
+    };
   }
 }
 

@@ -13,18 +13,41 @@ const BUSINESS_ENGINE_ENABLED =
   process.env.BUSINESS_ENGINE_ENABLED?.toLowerCase() !== "false";
 
 export interface BusinessProfile {
-  organization_name: string;
-  currency: string;
-  monthly_infrastructure_cost: number;
-  container_count: number;
-  sre_hourly_rate: number;
-  active_incident_engineers: number;
-  services: Array<{
+  currency?: string;
+  monthly_infrastructure_cost?: number | string;
+  total_active_container_count?: number;
+  sre_hourly_cost?: number | string;
+  active_incident_engineers?: number;
+  service_inputs?: Record<
+    string,
+    {
+      failed_orders_per_minute?: number | string;
+      average_order_value?: number | string;
+      cart_recovery_rate?: number | string;
+      [key: string]: any;
+    }
+  >;
+  infrastructure_degradation_multiplier?: number | string;
+  manual_fix_time_override_minutes?: number | null;
+  organization_name?: string;
+  monthly_infrastructure_cost_usd?: number | string;
+  total_active_containers?: number;
+  container_count?: number;
+  sre_hourly_rate_usd?: number | string;
+  sre_hourly_rate?: number | string;
+  incident_engineers?: number;
+  loss_multiplier?: number | string;
+  manual_fix_minutes_override?: number | null;
+  failed_orders_per_minute?: number | string;
+  avg_order_value_usd?: number | string;
+  order_value_usd?: number | string;
+  cart_recovery_rate?: number | string;
+  services?: Array<{
     service_type: string;
     transaction_value_usd?: number;
     transactions_per_minute?: number;
     success_rate_baseline?: number;
-    default_mttr_minutes: number;
+    default_mttr_minutes?: number;
     sessions_per_minute?: number;
     value_per_session_usd?: number;
     order_value_usd?: number;
@@ -53,6 +76,175 @@ export interface ImpactCalculation {
   audit: {
     calculation_timestamp_utc: string;
   };
+}
+
+export class BusinessEngineHttpError extends Error {
+  status: number;
+  body: unknown;
+
+  constructor(status: number, body: unknown) {
+    super(`Business Engine request failed with HTTP ${status}`);
+    this.name = "BusinessEngineHttpError";
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function readErrorBody(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+export function mapBusinessProfileToLiveSchema(rawProfile: any): any | null {
+  if (!rawProfile || typeof rawProfile !== "object") {
+    return null;
+  }
+
+  const p = rawProfile.profile?.profile ?? rawProfile.profile ?? rawProfile;
+
+  const monthly_infrastructure_cost =
+    p.monthly_infrastructure_cost ?? p.monthly_infrastructure_cost_usd;
+
+  const total_active_container_count =
+    p.total_active_container_count ?? p.total_active_containers ?? p.container_count;
+
+  const sre_hourly_cost =
+    p.sre_hourly_cost ?? p.sre_hourly_rate_usd ?? p.sre_hourly_rate;
+
+  const active_incident_engineers =
+    p.active_incident_engineers ?? p.incident_engineers;
+
+  const infrastructure_degradation_multiplier =
+    p.infrastructure_degradation_multiplier ?? p.loss_multiplier;
+
+  const manual_fix_time_override_minutes =
+    p.manual_fix_time_override_minutes ?? p.manual_fix_minutes_override;
+
+  if (
+    monthly_infrastructure_cost === undefined ||
+    monthly_infrastructure_cost === null ||
+    monthly_infrastructure_cost === "" ||
+    total_active_container_count === undefined ||
+    total_active_container_count === null ||
+    total_active_container_count === "" ||
+    sre_hourly_cost === undefined ||
+    sre_hourly_cost === null ||
+    sre_hourly_cost === "" ||
+    active_incident_engineers === undefined ||
+    active_incident_engineers === null ||
+    active_incident_engineers === ""
+  ) {
+    return null;
+  }
+
+  const serviceInputs: Record<string, any> = {};
+
+  if (p.service_inputs && typeof p.service_inputs === "object") {
+    for (const [key, val] of Object.entries(p.service_inputs)) {
+      if (val && typeof val === "object") {
+        serviceInputs[key] = { ...val };
+      }
+    }
+  }
+
+  const orderServiceInArr = Array.isArray(p.services)
+    ? p.services.find(
+        (s: any) => s.service_type === "ORDER" || s.service === "ORDER"
+      )
+    : undefined;
+
+  const existingOrder = serviceInputs.ORDER ?? {};
+
+  const failed_orders_per_minute =
+    existingOrder.failed_orders_per_minute ??
+    p.failed_orders_per_minute ??
+    orderServiceInArr?.orders_per_minute ??
+    orderServiceInArr?.failed_orders_per_minute;
+
+  const average_order_value =
+    existingOrder.average_order_value ??
+    p.average_order_value ??
+    p.avg_order_value_usd ??
+    p.order_value_usd ??
+    orderServiceInArr?.avg_order_value_usd ??
+    orderServiceInArr?.order_value_usd ??
+    orderServiceInArr?.average_order_value;
+
+  const cart_recovery_rate =
+    existingOrder.cart_recovery_rate ??
+    p.cart_recovery_rate ??
+    orderServiceInArr?.cart_recovery_rate;
+
+  const orderObj: Record<string, any> = {};
+  if (failed_orders_per_minute !== undefined && failed_orders_per_minute !== null && failed_orders_per_minute !== "") {
+    orderObj.failed_orders_per_minute = failed_orders_per_minute;
+  }
+  if (average_order_value !== undefined && average_order_value !== null && average_order_value !== "") {
+    orderObj.average_order_value = average_order_value;
+  }
+  if (cart_recovery_rate !== undefined && cart_recovery_rate !== null && cart_recovery_rate !== "") {
+    orderObj.cart_recovery_rate = cart_recovery_rate;
+  }
+
+  if (Object.keys(orderObj).length > 0) {
+    serviceInputs.ORDER = orderObj;
+  }
+
+  if (Object.keys(serviceInputs).length === 0) {
+    return null;
+  }
+
+  const liveProfile: Record<string, any> = {
+    monthly_infrastructure_cost,
+    total_active_container_count: Number(total_active_container_count),
+    sre_hourly_cost,
+    active_incident_engineers: Number(active_incident_engineers),
+    service_inputs: serviceInputs,
+  };
+
+  if (
+    !Number.isInteger(liveProfile.total_active_container_count) ||
+    liveProfile.total_active_container_count <= 0
+  ) {
+    return null;
+  }
+  if (
+    !Number.isInteger(liveProfile.active_incident_engineers) ||
+    liveProfile.active_incident_engineers <= 0
+  ) {
+    return null;
+  }
+
+  if (p.currency !== undefined && p.currency !== null && p.currency !== "") {
+    liveProfile.currency = p.currency;
+  }
+
+  if (
+    infrastructure_degradation_multiplier !== undefined &&
+    infrastructure_degradation_multiplier !== null &&
+    infrastructure_degradation_multiplier !== ""
+  ) {
+    liveProfile.infrastructure_degradation_multiplier = infrastructure_degradation_multiplier;
+  }
+
+  if (
+    manual_fix_time_override_minutes !== undefined &&
+    manual_fix_time_override_minutes !== null &&
+    manual_fix_time_override_minutes !== ""
+  ) {
+    const n = Number(manual_fix_time_override_minutes);
+    if (!Number.isInteger(n) || n <= 0) {
+      return null;
+    }
+    liveProfile.manual_fix_time_override_minutes = n;
+  }
+
+  return liveProfile;
 }
 
 export async function getBusinessProfile(): Promise<BusinessProfile | null> {
@@ -95,13 +287,19 @@ export async function setBusinessProfile(
     return false;
   }
 
+  const mappedProfile = mapBusinessProfileToLiveSchema(profile);
+  if (!mappedProfile) {
+    console.warn("[BE-Client] Invalid or incomplete business profile; refusing to update");
+    return false;
+  }
+
   try {
     const response = await fetch(
       `${BUSINESS_ENGINE_URL}/api/v1/business-profile`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(profile),
+        body: JSON.stringify(mappedProfile),
         signal: AbortSignal.timeout(BUSINESS_ENGINE_TIMEOUT),
       }
     );
@@ -171,6 +369,14 @@ export async function calculateIncidentImpact(
     return null;
   }
 
+  const mappedProfile = mapBusinessProfileToLiveSchema(businessProfile);
+  if (!mappedProfile) {
+    console.warn(
+      `[BE-Client] Invalid or incomplete business profile for incident ${incidentId}`
+    );
+    return null;
+  }
+
   const payload = {
     schema_version: "1.0.0",
     incident: {
@@ -182,7 +388,7 @@ export async function calculateIncidentImpact(
       calculation_time: new Date().toISOString(),
       degraded_container_count: degradedContainerCount,
     },
-    business_profile: businessProfile,
+    business_profile: mappedProfile,
     auto_sre_elapsed_minutes: autoSreElapsedMinutes,
     field_provenance: [],
   };
@@ -199,15 +405,17 @@ export async function calculateIncidentImpact(
     );
 
     if (!response.ok) {
+      const body = await readErrorBody(response);
       console.warn(
         `[BE-Client] Calculation failed for ${incidentId}: ${response.status}`,
-        await response.text()
+        body
       );
-      return null;
+      throw new BusinessEngineHttpError(response.status, body);
     }
 
     return await response.json();
   } catch (error) {
+    if (error instanceof BusinessEngineHttpError) throw error;
     console.warn(
       `[BE-Client] Could not calculate impact for ${incidentId}: ${error}`
     );

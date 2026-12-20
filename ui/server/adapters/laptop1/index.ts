@@ -35,6 +35,7 @@ import {
 } from "./validation";
 import { globalEventHub } from "./events";
 import {
+  BusinessEngineHttpError,
   getBusinessProfile,
   setBusinessProfile,
   getIncidentImpact,
@@ -516,6 +517,14 @@ domainRouter.post("/incidents/:id/calculate-impact", async (req, res) => {
       });
     }
   } catch (error) {
+    if (error instanceof BusinessEngineHttpError) {
+      const body =
+        typeof error.body === "object" && error.body !== null
+          ? error.body
+          : { error: String(error.body ?? "Business Engine request failed") };
+      res.status(error.status).json(body);
+      return;
+    }
     console.error(
       "[laptop1-adapter] Error in POST /incidents/:id/calculate-impact:",
       error
