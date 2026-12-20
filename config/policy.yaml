@@ -1,0 +1,48 @@
+# AutoSRE WP4 Policy Gate & Allowlist Configuration
+
+auto_execute:
+  required_tier: "TIER_1"
+  min_confidence: 85.0
+  require_shadow_verified: true
+  require_no_veto: true
+  require_allowlisted_plan: true
+
+# RL advisory is strictly informational/logging only and never alters policy decision.
+rl_advisory_can_override_policy: false
+
+allowed_actions:
+  - recover_chaos
+  - restart_service
+  - set_resources
+  - postgres_setting
+
+allowed_targets:
+  - api-gateway
+  - auth-service
+  - order-service
+  - payment-service
+  - postgres-db
+  - redis
+  - rabbitmq
+
+target_aliases:
+  user-service: auth-service
+  redis-cache: redis
+
+resource_bounds:
+  cpu_min: 0.25
+  cpu_max: 2.0
+  memory_mb_min: 256
+  memory_mb_max: 2048
+
+postgres_settings:
+  max_connections:
+    min: 100
+    max: 500
+  statement_timeout_ms:
+    min: 1000
+    max: 300000
+
+recovery:
+  timeout_seconds: 90
+  poll_interval_seconds: 5

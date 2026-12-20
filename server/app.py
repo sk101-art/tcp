@@ -199,6 +199,61 @@ async def handle_run_stream(request: web.Request) -> web.StreamResponse:
     return response
 
 
+@routes.get("/api/actions/{action_id}")
+async def handle_get_action(request: web.Request) -> web.Response:
+    action_id = request.match_info["action_id"]
+    action = controller.get_action(action_id)
+    if not action:
+        return web.json_response({"error": f"Unknown action_id '{action_id}'"}, status=404)
+    return web.json_response(action, status=200)
+
+
+@routes.post("/api/actions/{action_id}/approve")
+async def handle_approve_action(request: web.Request) -> web.Response:
+    action_id = request.match_info["action_id"]
+    try:
+        body = await request.json() if request.can_read_body else {}
+    except Exception:
+        body = {}
+    operator = str((body or {}).get("operator") or "operator")
+    try:
+        res = await controller.approve_action(action_id, operator=operator)
+        return web.json_response(res, status=200)
+    except KeyError as exc:
+        return web.json_response({"error": str(exc)}, status=404)
+    except PermissionError as exc:
+        return web.json_response({"error": str(exc), "status": "BLOCKED"}, status=403)
+    except Exception as exc:
+        return web.json_response({"error": str(exc)}, status=500)
+
+
+@routes.post("/api/actions/{action_id}/reject")
+async def handle_reject_action(request: web.Request) -> web.Response:
+    action_id = request.match_info["action_id"]
+    try:
+        body = await request.json() if request.can_read_body else {}
+    except Exception:
+        body = {}
+    operator = str((body or {}).get("operator") or "operator")
+    reason = str((body or {}).get("reason") or "")
+    try:
+        res = await controller.reject_action(action_id, reason=reason, operator=operator)
+        return web.json_response(res, status=200)
+    except KeyError as exc:
+        return web.json_response({"error": str(exc)}, status=404)
+    except Exception as exc:
+        return web.json_response({"error": str(exc)}, status=500)
+
+
+@routes.get("/api/runs/{run_id}/audit")
+async def handle_run_audit(request: web.Request) -> web.Response:
+    run_id = request.match_info["run_id"]
+    meta = store.get_run_metadata(run_id)
+    corr_id = (meta or {}).get("correlation_id") or controller.current_correlation_id or ""
+    entries = controller.audit_store.get_by_correlation(corr_id) if corr_id else []
+    return web.json_response({"run_id": run_id, "correlation_id": corr_id, "entries": entries}, status=200)
+
+
 async def init_app() -> web.Application:
     app = web.Application()
     app.add_routes(routes)

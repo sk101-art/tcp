@@ -85,3 +85,13 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
   - `seq=3 | iter=1 | fact_checker` arrived at `10:35:12.915Z` (+11.76s)
   - `seq=7 | iter=2 | resample (critic)` at `10:35:12.917Z` -> `seq=8 | iter=2 | critic` at `10:35:28.390Z` (+15.47s)
 - Note: `case_01_semantic_consensus` ended at `REPORT_MISMATCH` / Phase 3 review before entering Phase 4, so no `phase4.stage` events were emitted in this run.
+
+---
+
+## WP4 Policy Gate, Live Executor & Measured Recovery Verification
+- Executed `EngineController.process_remediation_result` end-to-end against local Docker `postgres-db`, `prometheus` (`127.0.0.1:9090`), and NATS (`127.0.0.1:4222`):
+  - Policy decision: `AUTO` (`action_id=act_b94f391d6bbe`)
+  - Live execution (`postgres_setting` on `postgres-db`): `max_connections=200` (`ALTER SYSTEM` + `pg_reload_conf()`, `status=SUCCEEDED`)
+  - Recovery verification: `VERIFIED`, `mttr_seconds=1.793`, `prometheus_reachable=True`
+  - NATS subjects published & received: `autosre.policy.decision.v1`, `autosre.execution.live.v1`, `autosre.recovery.verified.v1`, `autosre.rl.laptop2.feedback.v1`
+  - Audit trail entries sharing `correlation_id`: `4`; duplicate execution check: `ALREADY_EXECUTED`.
