@@ -37,6 +37,7 @@ export function MissionControlDashboard() {
   const [engineHealthy, setEngineHealthy] = useState<boolean | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [snapshotSimulated, setSnapshotSimulated] = useState<boolean>(false);
 
   const [systemSummary, setSystemSummary] = useState<{
     healthScore: number | null;
@@ -101,7 +102,9 @@ export function MissionControlDashboard() {
         } else {
           setSystemSummary(null);
         }
+        setSnapshotSimulated(Boolean(snapshotData.simulated));
       } else {
+        setSnapshotSimulated(false);
         setSnapshotMeta({
           connected: false,
           freshness: null,
@@ -157,6 +160,7 @@ export function MissionControlDashboard() {
             </span>
             <SimulatedBadge
               simulated={Boolean(
+                snapshotSimulated ||
                 (systemSummary as any)?.simulated ||
                 incidents.some((inc: any) => inc?.simulated)
               )}

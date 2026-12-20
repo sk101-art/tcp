@@ -1,5 +1,27 @@
 const INTEGRATION_URL =
   process.env.LAPTOP1_INTEGRATION_URL || "http://127.0.0.1:8102";
+const ENGINE_API_URL =
+  process.env.ENGINE_API_URL || "http://127.0.0.1:8100";
+
+export interface EngineRunSnapshot {
+  run_id: string | null;
+  incident_id: string | null;
+  state: string;
+  simulated?: boolean;
+  result?: { simulated?: boolean } | null;
+}
+
+export async function fetchCurrentEngineRun(): Promise<EngineRunSnapshot | null> {
+  try {
+    const res = await fetch(`${ENGINE_API_URL}/api/runs/current`, {
+      signal: AbortSignal.timeout(1000),
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as EngineRunSnapshot;
+  } catch {
+    return null;
+  }
+}
 
 export interface IntegrationHealth {
   alive: boolean;

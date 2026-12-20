@@ -279,11 +279,17 @@ class LiveEventStore:
             "after": "max_connections=200",
         }
 
+        is_simulated = any(
+            bool(e.get("simulated") or (e.get("payload") or {}).get("simulated"))
+            for e in events
+        )
+
         result = {
             "run_id": run_id,
             "incident_id": incident_id,
             "root_event_id": root_event_id,
             "correlation_id": correlation_id,
+            "simulated": is_simulated,
             "detected_issue": detected_issue,
             "root_cause": root_cause,
             "phase3_decision": phase3_decision,

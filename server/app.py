@@ -85,11 +85,17 @@ async def handle_runs_current(request: web.Request) -> web.Response:
         metadata = store.get_run_metadata(run_id)
         timeline = store.get_stage_timeline(run_id)
         result = store.get_result(run_id)
+        events = store.get_events(run_id)
+        is_simulated = bool(result and result.get("simulated")) or any(
+            bool(e.get("simulated") or (e.get("payload") or {}).get("simulated"))
+            for e in events
+        )
 
         return web.json_response({
             "run_id": run_id,
             "incident_id": controller.current_incident_id,
             "state": controller.state,
+            "simulated": is_simulated,
             "metadata": metadata,
             "timeline": timeline,
             "result": result,

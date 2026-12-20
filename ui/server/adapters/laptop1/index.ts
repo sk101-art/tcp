@@ -12,7 +12,11 @@ import {
   parseProcessedIncidents,
   parseStatusBarPipeline,
 } from "./schemas";
-import { fetchIntegrationHealth, fetchIntegrationPipeline } from "./client";
+import {
+  fetchCurrentEngineRun,
+  fetchIntegrationHealth,
+  fetchIntegrationPipeline,
+} from "./client";
 import {
   mapHealthResponse,
   mapPipelineResponse,
@@ -274,7 +278,10 @@ domainRouter.get("/incidents", async (req, res) => {
   }
 
   try {
-    const incidentsData = await loadIncidentsData();
+    const [incidentsData, engineRun] = await Promise.all([
+      loadIncidentsData(),
+      fetchCurrentEngineRun().catch(() => null),
+    ]);
 
     const service = req.query.service as string | undefined;
     const severity = req.query.severity as string | undefined;
@@ -291,6 +298,15 @@ domainRouter.get("/incidents", async (req, res) => {
       since,
     });
 
+    const engineSimulated = Boolean(
+      engineRun?.simulated || engineRun?.result?.simulated
+    );
+    if (engineSimulated && engineRun?.incident_id && Array.isArray((result as any).items)) {
+      (result as any).items = (result as any).items.map((item: any) =>
+        item.id === engineRun.incident_id ? { ...item, simulated: true } : item
+      );
+    }
+
     res.json(result);
   } catch (error) {
     console.error("[laptop1-adapter] Error in /incidents:", error);
@@ -300,11 +316,22 @@ domainRouter.get("/incidents", async (req, res) => {
 
 domainRouter.get("/incidents/:id", async (req, res) => {
   try {
-    const incidentsData = await loadIncidentsData();
+    const [incidentsData, engineRun] = await Promise.all([
+      loadIncidentsData(),
+      fetchCurrentEngineRun().catch(() => null),
+    ]);
     const detail = mapIncidentDetail(incidentsData, req.params.id);
 
     if (!detail) {
       res.status(404).json({ error: "Incident not found", id: req.params.id });
+      return;
+    }
+
+    const engineSimulated = Boolean(
+      engineRun?.simulated || engineRun?.result?.simulated
+    );
+    if (engineSimulated && (!engineRun?.incident_id || engineRun.incident_id === detail.id)) {
+      res.json({ ...detail, simulated: true });
       return;
     }
 
@@ -342,6 +369,7 @@ domainRouter.get("/system/snapshot", async (req, res) => {
       timeSeriesRaw,
       analyticsRaw,
       incidentsData,
+      engineRun,
     ] = await Promise.all([
       readFrontendDataFile("status.json").catch(() => null),
       fetchIntegrationPipeline().catch(() => null),
@@ -350,6 +378,7 @@ domainRouter.get("/system/snapshot", async (req, res) => {
       readFrontendDataFile("time_series.json").catch(() => null),
       readFrontendDataFile("analytics.json").catch(() => null),
       loadIncidentsData().catch(() => null),
+      fetchCurrentEngineRun().catch(() => null),
     ]);
 
     const statusData = statusRaw ? parseLaptop1Status(statusRaw) : null;
@@ -371,7 +400,14 @@ domainRouter.get("/system/snapshot", async (req, res) => {
       incidentsData
     );
 
-    res.json(snapshot);
+    const engineSimulated = Boolean(
+      engineRun?.simulated || engineRun?.result?.simulated
+    );
+
+    res.json({
+      ...snapshot,
+      simulated: engineSimulated,
+    });
   } catch (error) {
     console.error("[laptop1-adapter] Error in /system/snapshot:", error);
     res.status(500).json({ error: "Internal Server Error" });
