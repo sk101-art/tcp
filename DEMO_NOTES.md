@@ -76,3 +76,12 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
 
 ### 4. `Debate-and-Sandbox` Full Suite After `run_pipeline.py` Refactor
 - `.\.venv\Scripts\python.exe -m pytest -q` (with local NATS running): **243 passed, 7 skipped, 0 errors** (vs. 238-passed baseline; +3 new `test_live_debate_streaming.py` tests + 2 `test_nats_live_receiver.py` tests that ran instead of skipping).
+
+### 5. Pre-WP4 Fix 1: Per-Agent Emit Spacing in `DebateManager`
+- Refactored Iteration 1 in `Debate-and-Sandbox/debate/debate_manager.py` to parse, log, and emit each `agent_turn` immediately inside the `while pending: asyncio.wait(..., return_when=asyncio.FIRST_COMPLETED)` loop as each agent task finishes.
+- Re-ran `case_01_semantic_consensus.json` through `Laptop2ProcessingWorker` with local NATS (`127.0.0.1:4222`) and live Ollama (`qwen2.5:3b`):
+  - `seq=1 | iter=1 | optimist` arrived at `10:34:47.479Z`
+  - `seq=2 | iter=1 | critic` arrived at `10:35:01.152Z` (+13.67s)
+  - `seq=3 | iter=1 | fact_checker` arrived at `10:35:12.915Z` (+11.76s)
+  - `seq=7 | iter=2 | resample (critic)` at `10:35:12.917Z` -> `seq=8 | iter=2 | critic` at `10:35:28.390Z` (+15.47s)
+- Note: `case_01_semantic_consensus` ended at `REPORT_MISMATCH` / Phase 3 review before entering Phase 4, so no `phase4.stage` events were emitted in this run.

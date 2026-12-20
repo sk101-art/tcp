@@ -330,8 +330,15 @@ domainRouter.get("/incidents/:id", async (req, res) => {
     const engineSimulated = Boolean(
       engineRun?.simulated || engineRun?.result?.simulated
     );
-    if (engineSimulated && (!engineRun?.incident_id || engineRun.incident_id === detail.id)) {
-      res.json({ ...detail, simulated: true });
+    const streamPublishFailures = Number(
+      engineRun?.stream_publish_failures ?? engineRun?.result?.stream_publish_failures ?? 0
+    );
+    if ((!engineRun?.incident_id || engineRun.incident_id === detail.id) && (engineSimulated || streamPublishFailures > 0)) {
+      res.json({
+        ...detail,
+        ...(engineSimulated ? { simulated: true } : {}),
+        ...(streamPublishFailures > 0 ? { stream_publish_failures: streamPublishFailures } : {}),
+      });
       return;
     }
 
@@ -403,10 +410,14 @@ domainRouter.get("/system/snapshot", async (req, res) => {
     const engineSimulated = Boolean(
       engineRun?.simulated || engineRun?.result?.simulated
     );
+    const streamPublishFailures = Number(
+      engineRun?.stream_publish_failures ?? engineRun?.result?.stream_publish_failures ?? 0
+    );
 
     res.json({
       ...snapshot,
       simulated: engineSimulated,
+      stream_publish_failures: streamPublishFailures,
     });
   } catch (error) {
     console.error("[laptop1-adapter] Error in /system/snapshot:", error);

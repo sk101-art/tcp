@@ -209,6 +209,14 @@ export function IncidentCenter() {
           <h1 className="text-3xl font-bold text-zinc-100 tracking-tight flex items-center gap-3">
             Incident Center
             <SimulatedBadge simulated={Boolean((detail as any)?.simulated)} />
+            {Number((detail as any)?.stream_publish_failures || 0) > 0 && (
+              <span
+                data-testid="stream-incomplete-warning"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/40 font-mono text-xs font-medium"
+              >
+                live stream incomplete — {Number((detail as any)?.stream_publish_failures)} events lost
+              </span>
+            )}
           </h1>
           <p className="text-sm text-zinc-500 mt-1 font-mono">
             Authoritative Laptop1 incident record & evidence-backed lifecycle

@@ -91,6 +91,17 @@ async def handle_runs_current(request: web.Request) -> web.Response:
             bool(e.get("simulated") or (e.get("payload") or {}).get("simulated"))
             for e in events
         )
+        stream_publish_failures = max(
+            [int((result or {}).get("stream_publish_failures") or 0)]
+            + [
+                int(
+                    e.get("stream_publish_failures")
+                    or (e.get("payload") or {}).get("stream_publish_failures")
+                    or 0
+                )
+                for e in events
+            ]
+        )
 
         return web.json_response({
             "run_id": run_id,
@@ -98,6 +109,7 @@ async def handle_runs_current(request: web.Request) -> web.Response:
             "correlation_id": controller.current_correlation_id,
             "state": controller.state,
             "simulated": is_simulated,
+            "stream_publish_failures": stream_publish_failures,
             "metadata": metadata,
             "timeline": timeline,
             "stream_events": stream_events,

@@ -340,6 +340,17 @@ class LiveEventStore:
             bool(e.get("simulated") or (e.get("payload") or {}).get("simulated"))
             for e in events
         )
+        stream_publish_failures = max(
+            [
+                int(
+                    e.get("stream_publish_failures")
+                    or (e.get("payload") or {}).get("stream_publish_failures")
+                    or 0
+                )
+                for e in events
+            ]
+            or [0]
+        )
 
         result = {
             "run_id": run_id,
@@ -347,6 +358,7 @@ class LiveEventStore:
             "root_event_id": root_event_id,
             "correlation_id": correlation_id,
             "simulated": is_simulated,
+            "stream_publish_failures": stream_publish_failures,
             "detected_issue": detected_issue,
             "root_cause": root_cause,
             "phase3_decision": phase3_decision,

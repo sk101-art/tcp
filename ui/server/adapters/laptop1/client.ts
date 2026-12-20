@@ -9,8 +9,9 @@ export interface EngineRunSnapshot {
   correlation_id?: string | null;
   state: string;
   simulated?: boolean;
+  stream_publish_failures?: number;
   stream_events?: Array<Record<string, any>>;
-  result?: { simulated?: boolean } | null;
+  result?: { simulated?: boolean; stream_publish_failures?: number } | null;
 }
 
 export async function fetchCurrentEngineRun(): Promise<EngineRunSnapshot | null> {

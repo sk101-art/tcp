@@ -38,6 +38,7 @@ export function MissionControlDashboard() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [snapshotSimulated, setSnapshotSimulated] = useState<boolean>(false);
+  const [streamPublishFailures, setStreamPublishFailures] = useState<number>(0);
 
   const [systemSummary, setSystemSummary] = useState<{
     healthScore: number | null;
@@ -103,8 +104,10 @@ export function MissionControlDashboard() {
           setSystemSummary(null);
         }
         setSnapshotSimulated(Boolean(snapshotData.simulated));
+        setStreamPublishFailures(Number(snapshotData.stream_publish_failures || 0));
       } else {
         setSnapshotSimulated(false);
+        setStreamPublishFailures(0);
         setSnapshotMeta({
           connected: false,
           freshness: null,
@@ -165,6 +168,14 @@ export function MissionControlDashboard() {
                 incidents.some((inc: any) => inc?.simulated)
               )}
             />
+            {streamPublishFailures > 0 && (
+              <span
+                data-testid="stream-incomplete-warning"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/40 font-mono text-xs font-medium"
+              >
+                live stream incomplete — {streamPublishFailures} events lost
+              </span>
+            )}
           </h1>
           <p className="text-sm text-zinc-400 mt-1">
             Global system health overview and authoritative incident intelligence
