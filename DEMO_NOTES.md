@@ -216,3 +216,88 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
 - Replaced the `SimulatorTab` route/nav in `ui/client/src/components/Sidebar.tsx` and `ui/client/src/pages/Home.tsx` with `LiveIncidentTheater` (`ui/client/src/components/LiveIncidentTheater.tsx`), driven strictly by `/api/runs/current`, `/api/runs/:runId/audit`, `/api/laptop1/events` SSE, `/api/engine/start|stop`, `/api/demo/reset`, and `/api/actions/:actionId/approve|reject`.
 - Removed hardcoded `REGION US-E1 / SLO 99.82% / TRACE 42MS` from `Home.tsx`.
 - Verification: `pytest tests -q` (**82 passed**), `pnpm -C ui check` (**0 errors**), `pnpm -C ui exec vitest run` (**62 passed across 4 files**), `pnpm -C ui build` (**dist/index.js 95.0kb**).
+
+---
+
+## Pre-WP5 Follow-Ups & WP5 Verification
+
+### 1. Shadow `fault_setup=INJECTED` & `verification=PASSED`
+- **Root cause of `fault_setup=NOT_RUN`**: `unified_master_dataset.json` encodes `injected_chaos_context` as a descriptive string under `active_infrastructure_mutations` rather than structured `fault_type`/`fault_name` keys. Updated `Arse_shadow/shadow_sandbox/run_pipeline.py` to parse `active_infrastructure_mutations` into `FaultSelectionAgent` primitives (`pause_container`, `http_exhaust_pool`, `network_latency`, etc.).
+- **Live shadow proof (`shadow-postgres-db` + `shadow-redis` + `shadow-order-service`)**:
+  - `ATTESTATION: running`
+  - `FAULT_SETUP: {'injected': True, 'primitive': 'apply_process_disruption', 'parameters': {'mode': 'pause'}, 'initial_state': {'target': 'shadow-order-service', 'fault': 'pause_container', 'status': 'paused'}}`
+  - `EXECUTION: {'success': True, 'target': 'shadow-order-service', 'tool': 'container.restart', 'output': 'SUCCESS: Container shadow-order-service restarted'}`
+  - `VERIFICATION: {'passed': True, 'target': 'shadow-order-service', 'verifier': 'ServiceHealthVerifier', 'reason': 'Container status: running', 'attempted': True}`
+  - `STATUS: SANDBOX_VERIFIED`
+
+### 2. Audit Provenance for `order-service_1` Approval
+- The fresh `order-service_1` run returned `NEEDS_APPROVAL`. Execution occurred **only** because the test script (`e2e_laptop1_to_recovery.py`) explicitly invoked `ctrl.approve_action(action_id)` — **approved by test script**. Production `EngineController.process_remediation_result` never executes `NEEDS_APPROVAL` actions without an explicit `POST /api/actions/:id/approve` call (covered by unit test `test_veto_reason_formats_command_and_layer_and_needs_approval_never_auto_executes`).
+
+### 3. Ollama `PROCESSOR` Check & 3x3 Diagnosis Quality Benchmark
+- **`ollama ps` during debate**: `qwen2.5:3b` (`2.1 GB`) = **`100% CPU`** (`llamacpp`), `qwen2.5:7b` (`4.9 GB`) = **`100% CPU`** (`llamacpp`). Demo timing depends on GPU inference; on CPU each debate takes ~79–223s.
+
+| Scenario | Run | AI Root Cause | AI Target | Typed Intent | Conf | Matches Fault |
+|---|---|---|---|---|---|---|
+| `paused order-service` | 1 | Health check timeout due to external dependency issues | `order-service` | `container.restart` | 68 | Yes |
+| `paused order-service` | 2 | Health check failure due to unresponsive service, leading to pause | `order-service` | `container.restart` | 66 | Yes |
+| `paused order-service` | 3 | Health check failure due to temporary network or service issues | `order-service` | `container.restart` | 68 | Yes |
+| `payment-service network_latency` | 1 | Network latency spike due to external network issues | `payment-service` | `container.restart` | 67 | Yes |
+| `payment-service network_latency` | 2 | Network latency issue | `payment-service` | `container.restart` | 67 | Yes |
+| `payment-service network_latency` | 3 | Network latency issue | `payment-service` | `container.restart` | 68 | Yes |
+| `order-service http_exhaust_pool` | 1 | Exhaustion due to high load causing thread pool to reach maximum limit | `order-service` | `container.restart` | 58 | Yes |
+| `order-service http_exhaust_pool` | 2 | Influx of requests exceeded the current pool size, leading to exhaustion | `order-service` | `container.restart` | 62 | Yes |
+| `order-service http_exhaust_pool` | 3 | HTTP pool exhaustion due to high request rate | `order-service` | `container.restart` | 61 | Yes |
+
+- **Recommendation**: All three scenarios matched `target` and `container.restart` (`9/9`). `paused order-service` (`66–68`) and `payment-service network_latency` (`67–68`) are the most consistent; `http_exhaust_pool` scored lower (`58–62`, triggering Iteration 2 re-sampling).
+
+### 4. Safety Veto (`case_02_safety_veto`)
+- Updated `debate/scoring.py` to scan worker `catalog_intent` / `triage` and orchestrator summary fields, and propagated `blocked_command` + `veto_layer` through `phase34_completed` (`result_publisher.py`) and `policy.py`.
+- Real `case_02_safety_veto.json` run: `[DEFENSIVE SHELL VETO] Layer 2 Scoped Destructive Pattern: 'workload.reset.scale:{}'`, `Safety Veto: True`, `TIER_2_SHADOW_SANDBOX`, `HUMAN_REVIEW_REQUIRED`, and WP4 policy returned **`BLOCKED`** with reason `'VETO: workload.reset.scale:{} (Layer 2 Scoped Destructive Pattern)'`.
+
+### 5. `max_reconnect_attempts` Configurability & WP5
+- Reverted hardcoded `max_reconnect_attempts=2` in `Debate-and-Sandbox/shared/event_publisher.py`; now opt-in via `AUTOSRE_NATS_MAX_RECONNECT` (set only in `tests/transport/test_processing_worker.py`).
+- **WP5 UI**: Removed `SimulatorTab` from `Sidebar.tsx` and `Home.tsx`, removed hardcoded `REGION US-E1 / SLO 99.82% / TRACE 42MS` header metrics, and added `LiveIncidentTheater.tsx` wired to `/api/laptop1/events` SSE, `/api/runs/current`, `/api/runs/:runId/audit`, `/api/engine/start|stop`, `/api/demo/reset`, and `/api/actions/:actionId/approve|reject`.
+- **WP5 Checks**: `pytest tests -q` -> **82 passed**; `pnpm -C ui check` -> **0 errors**; `pnpm -C ui exec vitest run` -> **62 passed (4 files)**; `pnpm -C ui build` -> **`dist/index.js 95.0kb`**.
+
+---
+
+## Pre-WP5 Answers & WP5 (Live Incident Theater + UI Mock Removal)
+
+### 1. Shadow `fault_setup=INJECTED` & `verification=PASSED`
+- **Why `fault_setup` was `NOT_RUN` in `order-service_1`**: `unified_master_dataset.json` stores `injected_chaos_context` as text (`{"active_infrastructure_mutations": "Infrastructure orchestrator triggered ..."}`), not `fault_type`/`chaos_fault_name`/`fault_name`.
+- **Fix & Proof**: Updated `Arse_shadow/shadow_sandbox/run_pipeline.py` to parse `active_infrastructure_mutations` (supporting `pause_container`, `http_exhaust_pool`, `network_latency`, `http_slow`, `cpu_throttle`, `memory_limit`, `rabbitmq_backlog`, `postgres_connection_pressure`). Ran against `shadow-postgres-db` + `shadow-redis` + `shadow-order-service`:
+  - `ATTESTATION: running`
+  - `FAULT_SETUP: {'injected': True, 'primitive': 'apply_process_disruption', 'parameters': {'mode': 'pause'}, 'initial_state': {'target': 'shadow-order-service', 'fault': 'pause_container', 'status': 'paused'}}`
+  - `EXECUTION: {'success': True, 'target': 'shadow-order-service', 'tool': 'container.restart', 'output': 'SUCCESS: Container shadow-order-service restarted'}`
+  - `VERIFICATION: {'passed': True, 'target': 'shadow-order-service', 'verifier': 'ServiceHealthVerifier', 'reason': 'Container status: running', 'attempted': True}` -> **`STATUS: SANDBOX_VERIFIED`**.
+
+### 2. Who Approved `NEEDS_APPROVAL` in the Fresh Run
+- In the fresh `order-service_1` E2E run, the action ended `NEEDS_APPROVAL` and was **approved by test script** (`e2e_laptop1_to_recovery.py` explicitly called `ctrl.approve_action(action_id)`).
+- Production code (`EngineController.process_remediation_result`) never executes `NEEDS_APPROVAL` without an explicit `POST /api/actions/:id/approve` (`test_veto_reason_formats_command_and_layer_and_needs_approval_never_auto_executes` verifies `live_executor.execute_plan` is not called).
+
+### 3. Diagnosis Quality Benchmark (3 Runs × 3 Scenarios) & `ollama ps` CPU Warning
+- **`ollama ps` during debate**: `qwen2.5:3b` (`2.1 GB`, `100% CPU`) and `qwen2.5:7b` (`4.9 GB`, `100% CPU`) — **both models are running on CPU**, not GPU.
+
+| Scenario | Run | AI Root Cause | AI Target | Typed Intent | Conf | Match |
+|---|---|---|---|---|---|---|
+| `paused order-service` | 1 | Health check timeout due to external dependency issues | `order-service` | `container.restart` | 68 | Yes |
+| `paused order-service` | 2 | Health check failure due to unresponsive service, leading to pause | `order-service` | `container.restart` | 66 | Yes |
+| `paused order-service` | 3 | Health check failure due to temporary network or service issues | `order-service` | `container.restart` | 68 | Yes |
+| `payment-service network_latency` | 1 | Network latency spike due to external network issues | `payment-service` | `container.restart` | 67 | Yes |
+| `payment-service network_latency` | 2 | Network latency issue | `payment-service` | `container.restart` | 67 | Yes |
+| `payment-service network_latency` | 3 | Network latency issue | `payment-service` | `container.restart` | 68 | Yes |
+| `order-service http_exhaust_pool` | 1 | Exhaustion due to high load causing thread pool to reach maximum limit | `order-service` | `container.restart` | 58 | Yes |
+| `order-service http_exhaust_pool` | 2 | Influx of requests exceeded the current pool size, leading to exhaustion | `order-service` | `container.restart` | 62 | Yes |
+| `order-service http_exhaust_pool` | 3 | HTTP pool exhaustion due to high request rate | `order-service` | `container.restart` | 61 | Yes |
+
+- **Recommendation**: **9/9 (100%)** matched target + typed intent (`container.restart`). `paused order-service` (conf 66–68) and `payment-service network_latency` (conf 67–68) are the most reliable for live demo (`TIER_2` single-pass, no re-iteration needed); `order-service http_exhaust_pool` scores 58–62 (triggers Iteration 2 re-iteration).
+
+### 4. Safety Veto (`case_02_safety_veto`)
+- Updated `debate/scoring.py` to scan worker `catalog_intent`, `triage`, `action_commands`, and orchestrator `root_cause`/`problem_summary`/`human_recommendation`, and propagated `blocked_command` + `veto_layer` through `result_publisher.py` (`phase34_completed_v1.schema.json`) and `server/remediation/policy.py`.
+- Real `case_02_safety_veto.json` run tripped the safety shell:
+  `[DEFENSIVE SHELL VETO] Layer 2 Scoped Destructive Pattern: 'workload.reset.scale:{}'. Command: 'workload.reset.scale:{}'. Capped at 50%` -> `Safety Veto: True`, `Final Outcome: HUMAN_REVIEW_REQUIRED`, WP4 `evaluate_policy` -> **`BLOCKED`** with `"VETO: workload.reset.scale:{} (Layer 2 Scoped Destructive Pattern)"`.
+
+### 5. `AUTOSRE_NATS_MAX_RECONNECT` & WP5 UI Verification
+- Reverted hardcoded `max_reconnect_attempts=2` in `Debate-and-Sandbox/shared/event_publisher.py`; now configurable via `AUTOSRE_NATS_MAX_RECONNECT` (set only in `tests/transport/test_processing_worker.py`).
+- **WP5**: Replaced `SimulatorTab` in `Sidebar.tsx`/`Home.tsx` with `LiveIncidentTheater.tsx` (SSE `phase3.debate.turn` + `phase4.stage`, policy gate + `VETO:`/`mismatch` reasons + Approve/Reject buttons, measured MTTR/before-after actuator & PromQL, Start/Stop/Reset controls).
+- **Checks**: `pytest tests -q` -> **`82 passed`**; `pnpm -C ui check` -> **0 errors**; `pnpm -C ui exec vitest run` -> **`62 passed (4 files)`**; `pnpm -C ui build` -> **`dist/index.js 95.0kb`**.
