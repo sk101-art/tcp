@@ -39,3 +39,40 @@ Before deleting `START_DEMO_LAPTOP1.bat` and `RUN_JUDGE_DEMO.bat` (both preserve
 ## WP9 Checklist Additions
 
 - [ ] Make bare `pytest` at the `tcp_aum` root work cleanly: set `testpaths = tests` (or `norecursedirs = laptop1 laptop1-codex-validation`) in `pytest.ini`, exclude `laptop1-codex-validation/` and `laptop1/` from root collection, and fix the `tests/transport/test_validation.py` import clash (`ModuleNotFoundError: No module named 'tests.transport'`).
+
+---
+
+## WP2 & WP3 Live Verification Results (with local Docker NATS `nats -js` on `127.0.0.1:4222`)
+
+### 1. Live Check (a): `laptop2_simulator.py --simulate` → Browser `SIMULATED` Badge
+- Ran `scripts/laptop2_simulator.py --simulate --nats-url nats://127.0.0.1:4222` (published 13/13 simulated events for `order-service_51`, `seq=116`).
+- Verified `GET http://127.0.0.1:8100/api/runs/current` returned `simulated: true`, `GET http://127.0.0.1:3001/api/system/snapshot` returned `simulated: true`, and `GET http://127.0.0.1:3001/api/incidents/order-service_51` returned `simulated: true`.
+- Verified in browser at `http://localhost:3001`: amber **`SIMULATED`** badge is visible next to the **Mission Control** heading (to the right of `LIVE GATEWAY SNAPSHOT`). Incident Center showed `Recorded Incidents (0)` because `laptop1/frontend_data/processed_incidents.json` had 0 incidents in this offline snapshot.
+
+### 2. Live Check (b): Laptop 1 Without Laptop 2 or Simulator
+- Called `POST http://127.0.0.1:8100/api/engine/start` (`incident_id=order-service_51`) with no Laptop 2 and no simulator running.
+- Engine rejected with `START_FAILED`: `"Laptop 2 heartbeat is stale or missing (>15s). Ensure Laptop 2 daemon is running."` and `GET /api/runs/current` recorded `state: FAILED, simulated: False` — Phase 3 never showed `COMPLETED`.
+
+### 3. Live Check (c): Live Debate Streaming Timing Table (`processing_worker` → NATS → Gateway SSE)
+- Gateway `pollPipeline` interval in `ui/server/adapters/laptop1/events.ts`: `2000 ms` when idle, reduced to `500 ms` (`activeStreamTimer`) while an engine run is active (`STARTING`/`RUNNING`).
+- Ran `debate/input/case_11_pg_connection_exhaustion.json` through `Laptop2ProcessingWorker` with local NATS (`127.0.0.1:4222`) and live Ollama (`qwen2.5:3b`) while subscribed to `GET http://127.0.0.1:3001/api/laptop1/events`:
+
+| Seq | SSE Event | Turn / Stage | L2 Emit Time (UTC) | Gateway SSE Receive Time (UTC) | Latency (s) |
+|---|---|---|---|---|---|
+| 1 | `phase3.debate.turn` | `optimist` (iter 1) | `10:20:15.341Z` | `10:20:16.569Z` | **1.228** |
+| 2 | `phase3.debate.turn` | `critic` (iter 1) | `10:20:15.342Z` | `10:20:16.570Z` | **1.228** |
+| 3 | `phase3.debate.turn` | `fact_checker` (iter 1) | `10:20:15.342Z` | `10:20:16.570Z` | **1.228** |
+| 4 | `phase3.debate.turn` | `orchestrator` (iter 1) | `10:20:15.343Z` | `10:20:16.570Z` | **1.227** |
+| 5 | `phase3.debate.turn` | `score` (iter 1) | `10:20:15.343Z` | `10:20:16.570Z` | **1.227** |
+| 6 | `phase3.debate.turn` | `tier` (iter 1) | `10:20:15.344Z` | `10:20:16.570Z` | **1.226** |
+| 7 | `phase3.debate.turn` | `resample` (`critic`) | `10:20:15.345Z` | `10:20:16.570Z` | **1.225** |
+| 8 | `phase3.debate.turn` | `critic` (iter 2, +16.7s) | `10:20:32.066Z` | `10:20:32.629Z` | **0.563** |
+| 9 | `phase3.debate.turn` | `orchestrator` (iter 2) | `10:20:32.067Z` | `10:20:32.629Z` | **0.562** |
+| 10 | `phase3.debate.turn` | `score` (iter 2) | `10:20:32.068Z` | `10:20:32.630Z` | **0.562** |
+| 11 | `phase3.debate.turn` | `tier` (iter 2) | `10:20:32.068Z` | `10:20:32.630Z` | **0.562** |
+| 12 | `phase3.debate.turn` | `tier` (final) | `10:20:32.069Z` | `10:20:32.630Z` | **0.561** |
+
+- All 12 events arrived spread across Iteration 1 (`10:20:15Z`) and Iteration 2 (`10:20:32Z`, 16.7s later) within **0.56s–1.23s** (< 2s).
+
+### 4. `Debate-and-Sandbox` Full Suite After `run_pipeline.py` Refactor
+- `.\.venv\Scripts\python.exe -m pytest -q` (with local NATS running): **243 passed, 7 skipped, 0 errors** (vs. 238-passed baseline; +3 new `test_live_debate_streaming.py` tests + 2 `test_nats_live_receiver.py` tests that ran instead of skipping).

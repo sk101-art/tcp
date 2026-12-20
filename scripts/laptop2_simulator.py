@@ -469,6 +469,8 @@ async def heartbeat_publisher(publisher: EventPublisher, repo_dir: Path) -> None
     while True:
         try:
             hb_payload = {
+                "event_id": f"evt_{uuid.uuid4().hex}",
+                "simulated": True,
                 "receiver_status": "READY",
                 "worker_status": "READY",
                 "state": "LISTENING",

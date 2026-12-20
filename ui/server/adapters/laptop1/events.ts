@@ -138,6 +138,7 @@ export class Laptop1EventHub {
   private watchers: fs.FSWatcher[] = [];
   private debounceTimers: Map<string, NodeJS.Timeout> = new Map();
   private pipelineTimer: NodeJS.Timeout | null = null;
+  private activeStreamTimer: NodeJS.Timeout | null = null;
   private freshnessTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
 
@@ -229,6 +230,10 @@ export class Laptop1EventHub {
     if (this.pipelineTimer) {
       clearInterval(this.pipelineTimer);
       this.pipelineTimer = null;
+    }
+    if (this.activeStreamTimer) {
+      clearInterval(this.activeStreamTimer);
+      this.activeStreamTimer = null;
     }
     if (this.freshnessTimer) {
       clearInterval(this.freshnessTimer);
@@ -820,6 +825,38 @@ export class Laptop1EventHub {
         for (const ev of engineRun.stream_events) {
           this.forwardEngineStreamEvent(ev);
         }
+      }
+      const isRunActive = Boolean(
+        engineRun?.run_id &&
+        (engineRun.state === "STARTING" || engineRun.state === "RUNNING")
+      );
+      if (isRunActive && !this.activeStreamTimer) {
+        this.activeStreamTimer = setInterval(() => {
+          void this.pollActiveEngineStream();
+        }, 500);
+      } else if (!isRunActive && this.activeStreamTimer) {
+        clearInterval(this.activeStreamTimer);
+        this.activeStreamTimer = null;
+      }
+    } catch (e) {}
+  }
+
+  private async pollActiveEngineStream(): Promise<void> {
+    if (!this.isInitialized) return;
+    try {
+      const engineRun = await fetchCurrentEngineRun().catch(() => null);
+      if (engineRun && Array.isArray(engineRun.stream_events)) {
+        for (const ev of engineRun.stream_events) {
+          this.forwardEngineStreamEvent(ev);
+        }
+      }
+      const isRunActive = Boolean(
+        engineRun?.run_id &&
+        (engineRun.state === "STARTING" || engineRun.state === "RUNNING")
+      );
+      if (!isRunActive && this.activeStreamTimer) {
+        clearInterval(this.activeStreamTimer);
+        this.activeStreamTimer = null;
       }
     } catch (e) {}
   }
