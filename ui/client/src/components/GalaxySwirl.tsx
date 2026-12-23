@@ -43,7 +43,7 @@ export const GalaxySwirl: React.FC<GalaxySwirlProps> = ({ opacity = 0.12, paused
       color: string;
     }> = [];
 
-    const starColors = ['#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#00E5FF'];
+    const starColors = ['#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', '#FFFFFF', 'var(--cobalt)'];
 
     for (let i = 0; i < starCount; i++) {
       stars.push({
@@ -68,7 +68,7 @@ export const GalaxySwirl: React.FC<GalaxySwirlProps> = ({ opacity = 0.12, paused
       color: string;
     }> = [];
 
-    const galaxyColors = ['#FFFFFF', '#00E5FF', '#FFFFFF', '#FFFFFF', '#00E5FF'];
+    const galaxyColors = ['#FFFFFF', 'var(--cobalt)', '#FFFFFF', '#FFFFFF', 'var(--cobalt)'];
     const arms = 3;
 
     for (let i = 0; i < galaxyParticlesCount; i++) {

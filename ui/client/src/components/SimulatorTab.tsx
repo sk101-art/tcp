@@ -372,7 +372,7 @@ export const SimulatorTab: React.FC = () => {
   return (
     <div className="flex-1 overflow-y-auto p-6 space-y-8 max-w-7xl mx-auto w-full text-[#FFFFFF]">
       {/* SIMULATION BOUNDARY DISCLAIMER BANNER */}
-      <div className="glass-panel p-4 rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-xs text-[#FFFFFF] space-y-1.5 font-mono shadow-[0_0_15px_rgba(245,158,11,0.1)]">
+      <div className="glass-panel p-4 rounded-2xl border border-[#F59E0B]/40 bg-[#F59E0B]/10 text-xs text-[#FFFFFF] space-y-1.5 font-mono shadow-[var(--shadow-1)]">
         <div className="flex items-center gap-2 font-bold text-[#F59E0B] uppercase text-sm">
           <AlertTriangle className="w-4 h-4 text-[#F59E0B]" />
           <span>Simulation Mode & Governance Boundaries</span>
@@ -386,11 +386,11 @@ export const SimulatorTab: React.FC = () => {
       </div>
 
       {/* SECTION 1: BUSINESS IMPACT SIMULATOR (INCIDENT-BACKED VS MANUAL ASSUMPTION) */}
-      <div className="glass-panel p-6 rounded-3xl border border-[#00E5FF]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[0_0_25px_rgba(0,229,255,0.15)]">
-        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[#00E5FF]/20">
+      <div className="glass-panel p-6 rounded-3xl border border-[var(--cobalt)]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[var(--shadow-1)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-[var(--cobalt)]/20">
           <div>
             <h2 className="text-lg font-bold text-[#FFFFFF] flex items-center gap-2">
-              <TrendingUp className="w-5 h-5 text-[#00E5FF]" />
+              <TrendingUp className="w-5 h-5 text-[var(--cobalt)]" />
               <span>Business Impact Financial Simulator</span>
             </h2>
             <p className="text-xs text-[#FFFFFF]/80 font-mono mt-1">
@@ -399,12 +399,12 @@ export const SimulatorTab: React.FC = () => {
           </div>
 
           {/* Mode Selector Toggle */}
-          <div className="flex items-center gap-2 bg-[#1E1E1E] p-1.5 rounded-2xl border border-[#00E5FF]/30">
+          <div className="flex items-center gap-2 bg-[#1E1E1E] p-1.5 rounded-2xl border border-[var(--cobalt)]/30">
             <button
               onClick={() => setSimulationMode('INCIDENT_BACKED')}
               className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer ${
                 simulationMode === 'INCIDENT_BACKED'
-                  ? 'bg-[#00E5FF] text-[#000000] shadow-[0_0_10px_rgba(0,229,255,0.4)]'
+                  ? 'bg-[var(--cobalt)] text-[#000000] shadow-[var(--shadow-1)]'
                   : 'text-[#FFFFFF]/70 hover:text-[#FFFFFF]'
               }`}
             >
@@ -414,7 +414,7 @@ export const SimulatorTab: React.FC = () => {
               onClick={() => setSimulationMode('MANUAL_ASSUMPTION')}
               className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer ${
                 simulationMode === 'MANUAL_ASSUMPTION'
-                  ? 'bg-[#F59E0B] text-[#000000] shadow-[0_0_10px_rgba(245,158,11,0.4)]'
+                  ? 'bg-[#F59E0B] text-[#000000] shadow-[var(--shadow-1)]'
                   : 'text-[#FFFFFF]/70 hover:text-[#FFFFFF]'
               }`}
             >
@@ -427,11 +427,11 @@ export const SimulatorTab: React.FC = () => {
         {simulationMode === 'INCIDENT_BACKED' ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <span className="text-xs font-mono text-[#00E5FF] font-bold flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 text-[#00E5FF]" />
+              <span className="text-xs font-mono text-[var(--cobalt)] font-bold flex items-center gap-1.5">
+                <ShieldAlert className="w-4 h-4 text-[var(--cobalt)]" />
                 SELECT LIVE INCIDENT FROM GATEWAY DATA
               </span>
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase border bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/40">
+              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase border bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/40">
                 [AUTHORITATIVE SOURCE]
               </span>
             </div>
@@ -443,7 +443,7 @@ export const SimulatorTab: React.FC = () => {
                   value={selectedIncidentId}
                   onChange={(e) => setSelectedIncidentId(e.target.value)}
                   disabled={loadingIncidents}
-                  className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
+                  className="w-full bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
                 >
                   {liveIncidents.length === 0 && (
                     <option value="">{loadingIncidents ? 'Loading live incidents...' : 'No live incidents found'}</option>
@@ -463,14 +463,14 @@ export const SimulatorTab: React.FC = () => {
                   placeholder="e.g. api-gateway_12345678"
                   value={selectedIncidentId}
                   onChange={(e) => setSelectedIncidentId(e.target.value)}
-                  className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
+                  className="w-full bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
                 />
               </div>
             </div>
 
             {/* AUTHORITATIVE FIELD INSPECTION TABLE */}
-            <div className="bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/20 space-y-3 font-mono text-xs">
-              <div className="flex items-center justify-between border-b border-[#00E5FF]/20 pb-2">
+            <div className="bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/20 space-y-3 font-mono text-xs">
+              <div className="flex items-center justify-between border-b border-[var(--cobalt)]/20 pb-2">
                 <span className="font-bold text-[#FFFFFF]">Required Field</span>
                 <span className="font-bold text-[#FFFFFF]">Extracted Value</span>
                 <span className="font-bold text-[#FFFFFF]">Field Provenance</span>
@@ -482,7 +482,7 @@ export const SimulatorTab: React.FC = () => {
                 <span className="font-bold text-[#FFFFFF]">{effectiveFields.service_type || '—'}</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                   effectiveFields.service_type
-                    ? 'bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/40'
+                    ? 'bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/40'
                     : 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/40'
                 }`}>
                   {effectiveFields.service_type ? '[AUTHORITATIVE]' : '[UNAVAILABLE]'}
@@ -495,7 +495,7 @@ export const SimulatorTab: React.FC = () => {
                 <span className="font-bold text-[#FFFFFF]">{effectiveFields.fault_type || '—'}</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                   effectiveFields.fault_type
-                    ? 'bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/40'
+                    ? 'bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/40'
                     : 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/40'
                 }`}>
                   {effectiveFields.fault_type ? '[AUTHORITATIVE]' : '[UNAVAILABLE]'}
@@ -508,7 +508,7 @@ export const SimulatorTab: React.FC = () => {
                 <span className="font-bold text-[#FFFFFF]">{effectiveFields.severity || '—'}</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                   effectiveFields.severity
-                    ? 'bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/40'
+                    ? 'bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/40'
                     : 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/40'
                 }`}>
                   {effectiveFields.severity ? '[AUTHORITATIVE]' : '[UNAVAILABLE]'}
@@ -523,7 +523,7 @@ export const SimulatorTab: React.FC = () => {
                 </span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                   effectiveFields.degraded_count !== null
-                    ? 'bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/40'
+                    ? 'bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/40'
                     : 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/40'
                 }`}>
                   {effectiveFields.degraded_count !== null ? '[AUTHORITATIVE]' : '[UNAVAILABLE]'}
@@ -536,7 +536,7 @@ export const SimulatorTab: React.FC = () => {
                 <span className="font-bold text-[#FFFFFF]">{effectiveFields.incident_start_utc || '—'}</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                   effectiveFields.incident_start_utc
-                    ? 'bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/40'
+                    ? 'bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/40'
                     : 'bg-[#EF4444]/10 text-[#EF4444] border-[#EF4444]/40'
                 }`}>
                   {effectiveFields.incident_start_utc ? '[AUTHORITATIVE]' : '[UNAVAILABLE]'}
@@ -681,14 +681,14 @@ export const SimulatorTab: React.FC = () => {
         {/* ACTION BUTTON */}
         <div className="flex items-center justify-between pt-2">
           <span className="text-xs font-mono text-[#FFFFFF]/60">
-            Endpoint: <code className="text-[#00E5FF]">POST /api/incidents/:id/calculate-impact</code>
+            Endpoint: <code className="text-[var(--cobalt)]">POST /api/incidents/:id/calculate-impact</code>
           </span>
           <button
             onClick={handleCalculateImpact}
             disabled={!isCalculationValid || loadingImpact}
             className={`px-5 py-2.5 rounded-xl font-bold text-xs font-mono transition-all flex items-center gap-2 ${
               isCalculationValid && !loadingImpact
-                ? 'bg-[#00E5FF] text-[#000000] hover:bg-[#FFFFFF] shadow-[0_0_20px_rgba(0,229,255,0.5)] cursor-pointer'
+                ? 'bg-[var(--cobalt)] text-[#000000] hover:bg-[#FFFFFF] shadow-[var(--shadow-1)] cursor-pointer'
                 : 'bg-[#1E1E1E] text-[#FFFFFF]/40 border border-[#FFFFFF]/10 cursor-not-allowed'
             }`}
           >
@@ -699,7 +699,7 @@ export const SimulatorTab: React.FC = () => {
 
         {/* CALCULATED FINANCIAL IMPACT OUTPUT */}
         {incidentImpact && (
-          <div className="p-5 rounded-2xl bg-[#090909] border border-[#30D158]/40 space-y-4 shadow-[0_0_20px_rgba(48,209,88,0.15)]">
+          <div className="p-5 rounded-2xl bg-[#090909] border border-[#30D158]/40 space-y-4 shadow-[var(--shadow-1)]">
             <div className="flex items-center justify-between border-b border-[#30D158]/20 pb-3">
               <div className="flex items-center gap-2">
                 <DollarSign className="w-5 h-5 text-[#30D158]" />
@@ -753,13 +753,13 @@ export const SimulatorTab: React.FC = () => {
       </div>
 
       {/* SECTION 2: CONTAINER-WISE GPU HEALTH & TELEMETRY [SIMULATED VRAM MODEL] */}
-      <div className="glass-panel p-6 rounded-3xl border border-[#00E5FF]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[0_0_25px_rgba(0,229,255,0.15)]">
-        <div className="flex items-center justify-between pb-4 border-b border-[#00E5FF]/20">
+      <div className="glass-panel p-6 rounded-3xl border border-[var(--cobalt)]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[var(--shadow-1)]">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--cobalt)]/20">
           <div>
             <h2 className="text-lg font-bold text-[#FFFFFF] flex items-center gap-2">
-              <HardDrive className="w-5 h-5 text-[#00E5FF]" />
+              <HardDrive className="w-5 h-5 text-[var(--cobalt)]" />
               <span>Container-Wise GPU Health & Telemetry</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/30">
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/30">
                 [SIMULATED VRAM MODEL]
               </span>
             </h2>
@@ -778,7 +778,7 @@ export const SimulatorTab: React.FC = () => {
         </div>
 
         {/* Container Scaling Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-4 glass-panel p-4 rounded-2xl border border-[#00E5FF]/30 bg-[#090909]/80">
+        <div className="flex flex-wrap items-center justify-between gap-4 glass-panel p-4 rounded-2xl border border-[var(--cobalt)]/30 bg-[#090909]/80">
           <div>
             <span className="text-xs font-mono text-[#FFFFFF] uppercase font-bold">Simulated Active Container Replicas</span>
             <p className="text-xs text-[#FFFFFF]/70 mt-0.5">Scale container pods to model GPU memory rebalancing.</p>
@@ -787,7 +787,7 @@ export const SimulatorTab: React.FC = () => {
             <button
               onClick={handleContainerDecrement}
               disabled={containerCount <= 1}
-              className="w-9 h-9 rounded-xl glass-button bg-[#00E5FF] text-[#000000] border border-[#00E5FF] flex items-center justify-center transition-all disabled:opacity-40 hover:bg-[#FFFFFF]"
+              className="w-9 h-9 rounded-xl glass-button bg-[var(--cobalt)] text-[#000000] border border-[var(--cobalt)] flex items-center justify-center transition-all disabled:opacity-40 hover:bg-[#FFFFFF]"
               title="Decrement Containers"
             >
               <Minus className="w-4 h-4 text-[#000000]" />
@@ -798,11 +798,11 @@ export const SimulatorTab: React.FC = () => {
               max="64"
               value={containerCount}
               onChange={handleContainerInputChange}
-              className="w-16 bg-[#090909] border border-[#00E5FF]/60 rounded-xl px-2 py-1.5 text-center text-sm font-bold text-[#FFFFFF] font-mono outline-none shadow-[0_0_10px_rgba(255,255,255,0.2)]"
+              className="w-16 bg-[#090909] border border-[var(--cobalt)]/60 rounded-xl px-2 py-1.5 text-center text-sm font-bold text-[#FFFFFF] font-mono outline-none shadow-[var(--shadow-1)]"
             />
             <button
               onClick={handleContainerIncrement}
-              className="w-9 h-9 rounded-xl glass-button bg-[#00E5FF] text-[#000000] border border-[#00E5FF] flex items-center justify-center transition-all shadow-sm hover:bg-[#FFFFFF]"
+              className="w-9 h-9 rounded-xl glass-button bg-[var(--cobalt)] text-[#000000] border border-[var(--cobalt)] flex items-center justify-center transition-all shadow-sm hover:bg-[#FFFFFF]"
               title="Increment Containers"
             >
               <Plus className="w-4 h-4 text-[#000000]" />
@@ -814,9 +814,9 @@ export const SimulatorTab: React.FC = () => {
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs font-mono text-[#FFFFFF]">
             <span>Container GPU VRAM Utilization (%) — <strong className="text-[#FFFFFF]">Safe Threshold Line: 80%</strong></span>
-            <span className="text-[#00E5FF]">[SIMULATED TELEMETRY]</span>
+            <span className="text-[var(--cobalt)]">[SIMULATED TELEMETRY]</span>
           </div>
-          <div className="h-64 w-full bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+          <div className="h-64 w-full bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={gpuLoadData}>
                 <defs>
@@ -837,9 +837,9 @@ export const SimulatorTab: React.FC = () => {
         </div>
 
         {/* AI Recommendations */}
-        <div className="glass-panel p-4 rounded-2xl border border-[#00E5FF]/30 bg-[#090909]/80 space-y-2.5">
+        <div className="glass-panel p-4 rounded-2xl border border-[var(--cobalt)]/30 bg-[#090909]/80 space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-bold text-[#FFFFFF] font-mono uppercase tracking-wider">
-            <Zap className="w-4 h-4 text-[#00E5FF]" />
+            <Zap className="w-4 h-4 text-[var(--cobalt)]" />
             <span>AI SRE Remediation & Recommendations (Simulated Model)</span>
           </div>
           {isGpuHealthy ? (
@@ -849,8 +849,8 @@ export const SimulatorTab: React.FC = () => {
           ) : (
             <div className="space-y-1.5 text-xs text-[#FFFFFF] font-sans">
               <p className="text-[#EF4444] font-medium">⚠️ GPU VRAM saturation detected (&gt;80% safe threshold on current replicas).</p>
-              <div className="bg-[#090909] p-2.5 rounded-xl border border-[#00E5FF]/30 font-mono text-[11px] text-[#FFFFFF] space-y-1">
-                <div>1. Recommended: Increment container replicas to at least <strong className="text-[#00E5FF]">{containerCount + 2}</strong> pods.</div>
+              <div className="bg-[#090909] p-2.5 rounded-xl border border-[var(--cobalt)]/30 font-mono text-[11px] text-[#FFFFFF] space-y-1">
+                <div>1. Recommended: Increment container replicas to at least <strong className="text-[var(--cobalt)]">{containerCount + 2}</strong> pods.</div>
                 <div>2. Action: Run `kubectl scale deployment ml-inference --replicas={containerCount + 2}`.</div>
                 <div>3. Alternative: Flush model KV caches or enable FP8 quantization to reduce VRAM footprint by 35%.</div>
               </div>
@@ -860,13 +860,13 @@ export const SimulatorTab: React.FC = () => {
       </div>
 
       {/* SECTION 3: SERVICE-WISE DOCKER GPU CONSUMPTION GRAPH */}
-      <div className="glass-panel p-6 rounded-3xl border border-[#00E5FF]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[0_0_25px_rgba(0,229,255,0.15)]">
-        <div className="flex items-center justify-between pb-4 border-b border-[#00E5FF]/20">
+      <div className="glass-panel p-6 rounded-3xl border border-[var(--cobalt)]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[var(--shadow-1)]">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--cobalt)]/20">
           <div>
             <h2 className="text-lg font-bold text-[#FFFFFF] flex items-center gap-2">
-              <Server className="w-5 h-5 text-[#00E5FF]" />
+              <Server className="w-5 h-5 text-[var(--cobalt)]" />
               <span>Service-Wise Docker GPU Consumption</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/30">
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/30">
                 [SIMULATED VRAM MODEL]
               </span>
             </h2>
@@ -874,7 +874,7 @@ export const SimulatorTab: React.FC = () => {
           </div>
         </div>
 
-        <div className="h-64 w-full bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+        <div className="h-64 w-full bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={dockerServiceGpuData} layout="vertical" margin={{ top: 8, right: 24, left: 24, bottom: 12 }}>
               <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />
@@ -890,13 +890,13 @@ export const SimulatorTab: React.FC = () => {
       </div>
 
       {/* SECTION 4: MICROSERVICES FAULT INJECTION SIMULATOR [TEST HARNESS] */}
-      <div className="glass-panel p-6 rounded-3xl border border-[#00E5FF]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[0_0_25px_rgba(0,229,255,0.15)]">
-        <div className="flex items-center justify-between pb-4 border-b border-[#00E5FF]/20">
+      <div className="glass-panel p-6 rounded-3xl border border-[var(--cobalt)]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[var(--shadow-1)]">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--cobalt)]/20">
           <div>
             <h2 className="text-lg font-bold text-[#FFFFFF] flex items-center gap-2">
-              <Zap className="w-5 h-5 text-[#00E5FF]" />
+              <Zap className="w-5 h-5 text-[var(--cobalt)]" />
               <span>Microservices Fault Injection Test Harness</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/30">
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/30">
                 [TEST HARNESS]
               </span>
             </h2>
@@ -904,7 +904,7 @@ export const SimulatorTab: React.FC = () => {
           </div>
           <button
             onClick={handleResetFault}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl glass-button text-xs text-[#FFFFFF] border border-[#00E5FF]/40 transition-colors hover:bg-[#1E1E1E]/20 cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl glass-button text-xs text-[#FFFFFF] border border-[var(--cobalt)]/40 transition-colors hover:bg-[#1E1E1E]/20 cursor-pointer"
             title="Reset Simulator"
           >
             <RefreshCw className="w-3.5 h-3.5 text-[#FFFFFF]" />
@@ -913,11 +913,11 @@ export const SimulatorTab: React.FC = () => {
         </div>
 
         {/* Visual Microservice Topology Graph */}
-        <div className="relative py-8 px-4 flex items-center justify-center bg-[#090909] rounded-2xl border border-[#00E5FF]/30 shadow-inner">
+        <div className="relative py-8 px-4 flex items-center justify-center bg-[#090909] rounded-2xl border border-[var(--cobalt)]/30 shadow-inner">
           <div className="flex items-center justify-between w-full max-w-2xl relative">
             {/* Gateway Node */}
             <div className={`glass-panel p-4 rounded-2xl flex flex-col items-center gap-2 z-10 border ${
-              isFaultActive && selectedService === 'Gateway' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[#00E5FF]/40'
+              isFaultActive && selectedService === 'Gateway' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[var(--cobalt)]/40'
             }`}>
               <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
                 isFaultActive && selectedService === 'Gateway' ? 'border-[#EF4444] bg-[#EF4444]/20 text-[#EF4444] animate-bounce' : 'border-[#30D158] bg-[#1E1E1E] text-[#30D158]'
@@ -929,7 +929,7 @@ export const SimulatorTab: React.FC = () => {
 
             {/* Auth Service Node */}
             <div className={`glass-panel p-4 rounded-2xl flex flex-col items-center gap-2 z-10 border ${
-              isFaultActive && selectedService === 'Auth Service' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[#00E5FF]/40'
+              isFaultActive && selectedService === 'Auth Service' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[var(--cobalt)]/40'
             }`}>
               <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
                 isFaultActive && selectedService === 'Auth Service' ? 'border-[#EF4444] bg-[#EF4444]/20 text-[#EF4444] animate-bounce' : 'border-[#30D158] bg-[#1E1E1E] text-[#30D158]'
@@ -941,7 +941,7 @@ export const SimulatorTab: React.FC = () => {
 
             {/* Inference Worker Node */}
             <div className={`glass-panel p-4 rounded-2xl flex flex-col items-center gap-2 z-10 border ${
-              isFaultActive && selectedService === 'Inference Worker' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[#00E5FF]/40'
+              isFaultActive && selectedService === 'Inference Worker' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[var(--cobalt)]/40'
             }`}>
               <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
                 isFaultActive && selectedService === 'Inference Worker' ? 'border-[#EF4444] bg-[#EF4444]/20 text-[#EF4444] animate-bounce' : 'border-[#30D158] bg-[#1E1E1E] text-[#30D158]'
@@ -953,7 +953,7 @@ export const SimulatorTab: React.FC = () => {
 
             {/* Vector DB Node */}
             <div className={`glass-panel p-4 rounded-2xl flex flex-col items-center gap-2 z-10 border ${
-              isFaultActive && selectedService === 'Vector DB' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[#00E5FF]/40'
+              isFaultActive && selectedService === 'Vector DB' ? 'border-[#EF4444] bg-[#EF4444]/25' : 'border-[var(--cobalt)]/40'
             }`}>
               <div className={`w-12 h-12 rounded-full flex items-center justify-center border-2 ${
                 isFaultActive && selectedService === 'Vector DB' ? 'border-[#EF4444] bg-[#EF4444]/20 text-[#EF4444] animate-bounce' : 'border-[#30D158] bg-[#1E1E1E] text-[#30D158]'
@@ -972,7 +972,7 @@ export const SimulatorTab: React.FC = () => {
             <select
               value={selectedService}
               onChange={(e) => setSelectedService(e.target.value)}
-              className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
+              className="w-full bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
             >
               <option value="Gateway">API Gateway</option>
               <option value="Auth Service">Auth Service</option>
@@ -986,7 +986,7 @@ export const SimulatorTab: React.FC = () => {
             <select
               value={faultType}
               onChange={(e) => setFaultType(e.target.value)}
-              className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
+              className="w-full bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
             >
               <option value="Latency Spike">Latency Spike (+300ms)</option>
               <option value="Packet Drop">Packet Loss (15%)</option>
@@ -1003,14 +1003,14 @@ export const SimulatorTab: React.FC = () => {
               max="60"
               value={faultDurationMinutes}
               onChange={(e) => setFaultDurationMinutes(parseInt(e.target.value, 10))}
-              className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
+              className="w-full bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl px-3 py-2 text-xs font-mono text-[#FFFFFF] outline-none"
             />
           </div>
 
           <div className="flex items-end">
             <button
               onClick={handleInjectChaos}
-              className="w-full py-2.5 rounded-xl bg-[#00E5FF] text-[#000000] font-bold text-xs font-mono shadow-[0_0_20px_rgba(0,229,255,0.5)] hover:bg-[#FFFFFF] transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-2.5 rounded-xl bg-[var(--cobalt)] text-[#000000] font-bold text-xs font-mono shadow-[var(--shadow-1)] hover:bg-[#FFFFFF] transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               <Zap className="w-4 h-4" />
               <span>Simulate Fault</span>
@@ -1026,7 +1026,7 @@ export const SimulatorTab: React.FC = () => {
               {isFaultActive ? '⚠️ Fault Active' : 'Stable'}
             </span>
           </div>
-          <div className="h-48 w-full bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+          <div className="h-48 w-full bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={faultTraceData}>
                 <defs>
@@ -1047,13 +1047,13 @@ export const SimulatorTab: React.FC = () => {
       </div>
 
       {/* SECTION 5: TELEMETRY BASELINE & LOAD SPIKE SIMULATOR [TEST HARNESS] */}
-      <div className="glass-panel p-6 rounded-3xl border border-[#00E5FF]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[0_0_25px_rgba(0,229,255,0.15)]">
-        <div className="flex items-center justify-between pb-4 border-b border-[#00E5FF]/20">
+      <div className="glass-panel p-6 rounded-3xl border border-[var(--cobalt)]/40 space-y-6 relative overflow-hidden bg-[#090909]/90 shadow-[var(--shadow-1)]">
+        <div className="flex items-center justify-between pb-4 border-b border-[var(--cobalt)]/20">
           <div>
             <h2 className="text-lg font-bold text-[#FFFFFF] flex items-center gap-2">
-              <Activity className="w-5 h-5 text-[#00E5FF]" />
+              <Activity className="w-5 h-5 text-[var(--cobalt)]" />
               <span>Telemetry Baseline & Load Spike Test Harness</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[#00E5FF]/10 text-[#00E5FF] border-[#00E5FF]/30">
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold uppercase border bg-[var(--cobalt)]/10 text-[var(--cobalt)] border-[var(--cobalt)]/30">
                 [TEST HARNESS]
               </span>
             </h2>
@@ -1062,7 +1062,7 @@ export const SimulatorTab: React.FC = () => {
           <button
             onClick={handleTriggerSpike}
             disabled={isSpikeActive}
-            className="px-4 py-2 rounded-xl bg-[#00E5FF] hover:bg-[#FFFFFF] text-[#000000] font-bold text-xs font-mono shadow-[0_0_20px_rgba(0,229,255,0.5)] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            className="px-4 py-2 rounded-xl bg-[var(--cobalt)] hover:bg-[#FFFFFF] text-[#000000] font-bold text-xs font-mono shadow-[var(--shadow-1)] transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <Zap className="w-4 h-4" />
             <span>{isSpikeActive ? 'Spike Active...' : 'Trigger Traffic Spike'}</span>
@@ -1080,7 +1080,7 @@ export const SimulatorTab: React.FC = () => {
                 step="50"
                 value={baselineLoadRate}
                 onChange={(e) => setBaselineLoadRate(Number(e.target.value))}
-                className="w-full accent-[#00E5FF] cursor-pointer"
+                className="w-full accent-[var(--cobalt)] cursor-pointer"
               />
             </div>
 
@@ -1092,11 +1092,11 @@ export const SimulatorTab: React.FC = () => {
                 max="50"
                 value={chaosFrequency}
                 onChange={(e) => setChaosFrequency(Number(e.target.value))}
-                className="w-full accent-[#00E5FF] cursor-pointer"
+                className="w-full accent-[var(--cobalt)] cursor-pointer"
               />
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#090909] border border-[#00E5FF]/30 font-mono text-xs space-y-1">
+            <div className="p-3.5 rounded-2xl bg-[#090909] border border-[var(--cobalt)]/30 font-mono text-xs space-y-1">
               <div className="flex justify-between text-[#FFFFFF]">
                 <span>Active Spike Errors:</span>
                 <span className="text-[#EF4444] font-bold">{activeErrorsCount} errors / min</span>
@@ -1108,7 +1108,7 @@ export const SimulatorTab: React.FC = () => {
             </div>
           </div>
 
-          <div className="h-48 w-full bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+          <div className="h-48 w-full bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={baselineData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.1)" />

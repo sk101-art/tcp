@@ -1,354 +1,194 @@
-import React, { useState } from 'react';
-import {
-  CheckCircle2,
-  Lock,
-  Plus,
-  Shield,
-  SlidersHorizontal,
-  Trash2,
-  X,
-  Copy,
-} from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Lock, RefreshCw, Shield } from 'lucide-react';
 
-interface Policy {
-  id: string;
-  name: string;
-  description: string;
-  service: string;
-  rules: string[];
-  enabled: boolean;
-  requiresApproval: boolean;
-  confidenceThreshold: number;
-  maxConcurrentActions: number;
-  createdAt: string;
-  testsAgainstHistorical: number;
-  successRate: number;
+interface PolicyConfig {
+  auto_execute?: {
+    required_tier?: string;
+    min_confidence?: number;
+    require_shadow_verified?: boolean;
+    require_no_veto?: boolean;
+    require_allowlisted_plan?: boolean;
+  };
+  rl_advisory_can_override_policy?: boolean;
+  allowed_actions?: string[];
+  allowed_targets?: string[];
+  recovery?: {
+    timeout_seconds?: number;
+    poll_interval_seconds?: number;
+  };
 }
 
-const mockPolicies: Policy[] = [
-  {
-    id: 'POL-001',
-    name: 'Auto-Scale on CPU Spike',
-    description: 'Automatically scale services when CPU exceeds 80%',
-    service: 'auth-service-v2',
-    rules: ['cpu > 80%', 'sustained > 2 minutes', 'replicas < max'],
-    enabled: true,
-    requiresApproval: false,
-    confidenceThreshold: 0.85,
-    maxConcurrentActions: 1,
-    createdAt: '2026-08-15T10:30:00Z',
-    testsAgainstHistorical: 127,
-    successRate: 0.96,
-  },
-  {
-    id: 'POL-002',
-    name: 'Circuit Breaker on Error Rate',
-    description: 'Enable circuit breaker if error rate > 5%',
-    service: 'api-gateway',
-    rules: ['error_rate > 5%', 'sustained > 30 seconds'],
-    enabled: true,
-    requiresApproval: true,
-    confidenceThreshold: 0.90,
-    maxConcurrentActions: 1,
-    createdAt: '2026-08-20T14:15:00Z',
-    testsAgainstHistorical: 89,
-    successRate: 0.92,
-  },
-  {
-    id: 'POL-003',
-    name: 'Graceful Degradation',
-    description: 'Reduce feature set during database latency spike',
-    service: 'payment-service',
-    rules: ['db_latency > 500ms', 'error_rate increasing'],
-    enabled: false,
-    requiresApproval: true,
-    confidenceThreshold: 0.88,
-    maxConcurrentActions: 1,
-    createdAt: '2026-08-10T09:00:00Z',
-    testsAgainstHistorical: 45,
-    successRate: 0.87,
-  },
-  {
-    id: 'POL-004',
-    name: 'Cache Flush on Memory Pressure',
-    description: 'Clear Redis cache when memory > 90%',
-    service: 'redis-cache',
-    rules: ['memory > 90%', 'eviction_rate > 1000/sec'],
-    enabled: true,
-    requiresApproval: false,
-    confidenceThreshold: 0.80,
-    maxConcurrentActions: 1,
-    createdAt: '2026-09-01T13:30:00Z',
-    testsAgainstHistorical: 156,
-    successRate: 0.94,
-  },
-];
+interface PolicyDecisionEntry {
+  timestamp: string;
+  run_id?: string | null;
+  action_id?: string | null;
+  payload?: {
+    decision?: string;
+    confidence?: number;
+    shadow_status?: string;
+    reasons?: string[];
+  };
+}
 
 export function PolicyManagement() {
-  const [policies, setPolicies] = useState<Policy[]>(mockPolicies);
-  const [selectedPolicy, setSelectedPolicy] = useState<Policy | null>(mockPolicies[0]);
-  const [isCreating, setIsCreating] = useState(false);
+  const [config, setConfig] = useState<PolicyConfig | null>(null);
+  const [decisions, setDecisions] = useState<PolicyDecisionEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const togglePolicy = (id: string) => {
-    setPolicies(
-      policies.map((p) =>
-        p.id === id ? { ...p, enabled: !p.enabled } : p
-      )
-    );
-  };
-
-  const deletePolicy = (id: string) => {
-    setPolicies(policies.filter((p) => p.id !== id));
-    if (selectedPolicy?.id === id) {
-      setSelectedPolicy(policies[0]);
+  const loadPolicy = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/policy');
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `HTTP ${res.status}`);
+      }
+      const data = await res.json();
+      setConfig(data.config || null);
+      setDecisions(Array.isArray(data.decisions) ? data.decisions : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load policy configuration');
+      setConfig(null);
+      setDecisions([]);
+    } finally {
+      setLoading(false);
     }
   };
 
+  useEffect(() => {
+    void loadPolicy();
+  }, []);
+
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="border-b border-zinc-800 pb-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Lock className="w-6 h-6 text-cyan-500" />
-            <div>
-              <h1 className="text-3xl font-bold text-zinc-100 tracking-tight">
-                Policy Management
-              </h1>
-              <p className="text-sm text-zinc-500 mt-1">
-                Auto-remediation rules and safety gates
-              </p>
-            </div>
+      <div className="border-b border-[var(--line-1)] pb-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Shield className="w-6 h-6 text-[#2F7F5F]" />
+          <div>
+            <h1 className="text-3xl font-bold text-[var(--ink-1)] tracking-tight">Policy Gate & Allowlist</h1>
+            <p className="text-sm text-[var(--ink-2)]">
+              Read-only view of `config/policy.yaml` and real policy gate decisions
+            </p>
           </div>
-          <button className="flex items-center gap-2 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg font-medium transition-colors">
-            <Plus className="w-4 h-4" />
-            New Policy
-          </button>
         </div>
+        <button
+          onClick={() => void loadPolicy()}
+          className="px-3 py-2 rounded-lg bg-[var(--surface-1)] border border-[var(--line-1)] text-[var(--ink-1)] hover:bg-[var(--surface-1)] text-sm flex items-center gap-2"
+        >
+          <RefreshCw className="w-4 h-4" />
+          Refresh
+        </button>
       </div>
 
-      {/* Policy Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Policy List */}
-        <div className="lg:col-span-1 space-y-2 max-h-[600px] overflow-y-auto">
-          {policies.map((policy) => (
-            <button
-              key={policy.id}
-              onClick={() => setSelectedPolicy(policy)}
-              className={`w-full text-left p-4 rounded-lg border transition-colors ${
-                selectedPolicy?.id === policy.id
-                  ? 'bg-zinc-800 border-cyan-500/50'
-                  : 'bg-zinc-900 border-zinc-800 hover:border-zinc-700'
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2 mb-2">
-                <p className="text-sm font-medium text-zinc-100 flex-1">
-                  {policy.name}
-                </p>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    togglePolicy(policy.id);
-                  }}
-                  className={`w-5 h-5 rounded border transition-colors ${
-                    policy.enabled
-                      ? 'bg-emerald-500 border-emerald-500'
-                      : 'bg-zinc-800 border-zinc-700'
-                  }`}
-                >
-                  {policy.enabled && (
-                    <CheckCircle2 className="w-4 h-4 text-white" />
-                  )}
-                </button>
-              </div>
-              <p className="text-xs text-zinc-500 mb-2">{policy.service}</p>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 bg-zinc-800 rounded-full h-1.5 overflow-hidden">
-                  <div
-                    className="bg-emerald-500 h-full"
-                    style={{ width: `${policy.successRate * 100}%` }}
-                  />
-                </div>
-                <span className="text-xs text-zinc-400 font-mono">
-                  {Math.round(policy.successRate * 100)}%
-                </span>
-              </div>
-            </button>
-          ))}
+      {error && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-[#A63D2A] flex items-center gap-3">
+          <AlertCircle className="w-5 h-5 shrink-0" />
+          <div>
+            <p className="font-semibold">Policy service unavailable</p>
+            <p className="text-xs text-[#A63D2A]/80">{error}</p>
+          </div>
         </div>
+      )}
 
-        {/* Policy Details */}
-        <div className="lg:col-span-2">
-          {selectedPolicy ? (
-            <div className="space-y-4">
-              {/* Header */}
-              <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
-                <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <h2 className="text-2xl font-bold text-zinc-100">
-                      {selectedPolicy.name}
-                    </h2>
-                    <p className="text-sm text-zinc-500 mt-1">
-                      {selectedPolicy.description}
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => deletePolicy(selectedPolicy.id)}
-                    className="p-2 hover:bg-red-500/10 rounded text-red-500 transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+      {loading ? (
+        <div className="p-8 rounded-xl bg-[var(--surface-1)] border border-[var(--line-1)] text-center text-[var(--ink-2)]">
+          Loading policy configuration...
+        </div>
+      ) : (
+        <>
+          {config && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-5 rounded-xl bg-[var(--surface-1)] border border-[var(--line-1)] space-y-3">
+                <div className="flex items-center gap-2 text-[var(--ink-1)] font-semibold">
+                  <Lock className="w-4 h-4 text-[var(--cobalt)]" />
+                  Auto-Execute Gate
                 </div>
-
-                <div className="grid grid-cols-2 gap-3 text-sm">
-                  <div>
-                    <p className="text-zinc-500">Service</p>
-                    <p className="font-mono text-zinc-100">
-                      {selectedPolicy.service}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-zinc-500">Status</p>
-                    <div className="flex items-center gap-2 mt-1">
-                      <div
-                        className={`w-2 h-2 rounded-full ${
-                          selectedPolicy.enabled
-                            ? 'bg-emerald-500'
-                            : 'bg-zinc-500'
-                        }`}
-                      />
-                      <span className="text-zinc-100">
-                        {selectedPolicy.enabled ? 'Enabled' : 'Disabled'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                <dl className="grid grid-cols-2 gap-2 text-xs">
+                  <dt className="text-[var(--ink-2)]">Required Tier</dt>
+                  <dd className="font-mono text-[var(--ink-1)]">{config.auto_execute?.required_tier || 'N/A'}</dd>
+                  <dt className="text-[var(--ink-2)]">Min Confidence</dt>
+                  <dd className="font-mono text-[var(--ink-1)]">{config.auto_execute?.min_confidence ?? 'N/A'}%</dd>
+                  <dt className="text-[var(--ink-2)]">Require Shadow Verified</dt>
+                  <dd className="font-mono text-[var(--ink-1)]">{String(config.auto_execute?.require_shadow_verified ?? true)}</dd>
+                  <dt className="text-[var(--ink-2)]">Require No Veto</dt>
+                  <dd className="font-mono text-[var(--ink-1)]">{String(config.auto_execute?.require_no_veto ?? true)}</dd>
+                  <dt className="text-[var(--ink-2)]">RL Override</dt>
+                  <dd className="font-mono text-[var(--ink-1)]">{String(config.rl_advisory_can_override_policy ?? false)}</dd>
+                </dl>
               </div>
 
-              {/* Rules */}
-              <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
-                <h3 className="text-lg font-semibold text-zinc-100 mb-3">
-                  Trigger Rules
-                </h3>
-                <div className="space-y-2">
-                  {selectedPolicy.rules.map((rule, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3 bg-zinc-800/50 rounded border border-zinc-700 font-mono text-sm text-zinc-300"
-                    >
-                      {rule}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Safety Settings */}
-              <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
-                <h3 className="text-lg font-semibold text-zinc-100 mb-4">
-                  Safety Settings
-                </h3>
-                <div className="space-y-4">
-                  {/* Confidence Threshold */}
+              <div className="p-5 rounded-xl bg-[var(--surface-1)] border border-[var(--line-1)] space-y-3">
+                <div className="text-[var(--ink-1)] font-semibold">Allowlisted Actions & Targets</div>
+                <div className="space-y-2 text-xs">
                   <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="text-sm font-medium text-zinc-300">
-                        Confidence Threshold
-                      </p>
-                      <span className="text-sm font-bold text-cyan-400">
-                        {Math.round(selectedPolicy.confidenceThreshold * 100)}%
-                      </span>
-                    </div>
-                    <div className="w-full bg-zinc-800 rounded-full h-2 overflow-hidden">
-                      <div
-                        className="bg-cyan-500 h-full"
-                        style={{
-                          width: `${selectedPolicy.confidenceThreshold * 100}%`,
-                        }}
-                      />
+                    <p className="text-[var(--ink-2)] mb-1">Allowed Actions</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(config.allowed_actions || []).map((a) => (
+                        <span key={a} className="px-2 py-0.5 rounded bg-emerald-500/10 text-[#2F7F5F] font-mono">
+                          {a}
+                        </span>
+                      ))}
                     </div>
                   </div>
-
-                  {/* Approval Required */}
-                  <div className="flex items-center justify-between p-3 bg-zinc-800/50 rounded border border-zinc-700">
-                    <div>
-                      <p className="text-sm font-medium text-zinc-300">
-                        Requires Approval
-                      </p>
-                      <p className="text-xs text-zinc-500 mt-1">
-                        Manual review before execution
-                      </p>
-                    </div>
-                    <div
-                      className={`w-5 h-5 rounded border ${
-                        selectedPolicy.requiresApproval
-                          ? 'bg-orange-500/20 border-orange-500/50'
-                          : 'bg-emerald-500/20 border-emerald-500/50'
-                      }`}
-                    >
-                      {selectedPolicy.requiresApproval && (
-                        <Shield className="w-4 h-4 text-orange-500" />
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Max Concurrent Actions */}
                   <div>
-                    <p className="text-sm font-medium text-zinc-300 mb-2">
-                      Max Concurrent Actions: {selectedPolicy.maxConcurrentActions}
-                    </p>
-                    <div className="flex gap-1">
-                      {[1, 2, 3, 5, 10].map((num) => (
-                        <button
-                          key={num}
-                          className={`px-3 py-1 rounded text-xs font-medium border transition-colors ${
-                            selectedPolicy.maxConcurrentActions === num
-                              ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-400'
-                              : 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:border-zinc-600'
-                          }`}
-                        >
-                          {num}
-                        </button>
+                    <p className="text-[var(--ink-2)] mb-1">Allowed Targets</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(config.allowed_targets || []).map((t) => (
+                        <span key={t} className="px-2 py-0.5 rounded bg-[var(--surface-1)] text-[var(--ink-1)] font-mono">
+                          {t}
+                        </span>
                       ))}
                     </div>
                   </div>
                 </div>
               </div>
-
-              {/* Performance */}
-              <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
-                <h3 className="text-lg font-semibold text-zinc-100 mb-4">
-                  Performance
-                </h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-zinc-400">Tests Against History</p>
-                    <p className="text-3xl font-bold text-cyan-400 mt-1">
-                      {selectedPolicy.testsAgainstHistorical}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-zinc-400">Success Rate</p>
-                    <p className="text-3xl font-bold text-emerald-400 mt-1">
-                      {Math.round(selectedPolicy.successRate * 100)}%
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Actions */}
-              <div className="flex gap-3">
-                <button className="flex-1 px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-lg font-medium transition-colors">
-                  Save Changes
-                </button>
-                <button className="flex-1 px-4 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-100 rounded-lg font-medium border border-zinc-700 transition-colors flex items-center justify-center gap-2">
-                  <Copy className="w-4 h-4" />
-                  Clone Policy
-                </button>
-              </div>
             </div>
-          ) : null}
-        </div>
-      </div>
+          )}
+
+          <div className="space-y-3">
+            <h2 className="text-lg font-semibold text-[var(--ink-1)]">Recent Policy Decisions</h2>
+            {decisions.length === 0 ? (
+              <div className="p-6 rounded-xl bg-[var(--surface-1)] border border-[var(--line-1)] text-center text-[var(--ink-2)] text-sm">
+                No policy decisions recorded yet.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {decisions.map((d, idx) => (
+                  <div
+                    key={`${d.timestamp}-${idx}`}
+                    className="p-4 rounded-xl bg-[var(--surface-1)] border border-[var(--line-1)] space-y-1.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded bg-[var(--cobalt-bg)] text-[var(--cobalt)] font-semibold">
+                          {d.payload?.decision || 'UNKNOWN'}
+                        </span>
+                        {d.action_id && <span className="text-[var(--ink-1)]">{d.action_id}</span>}
+                        {d.payload?.confidence !== undefined && (
+                          <span className="text-[var(--ink-2)]">conf: {d.payload.confidence}%</span>
+                        )}
+                        {d.payload?.shadow_status && (
+                          <span className="text-[var(--ink-2)]">shadow: {d.payload.shadow_status}</span>
+                        )}
+                      </div>
+                      <span className="text-zinc-500">{d.timestamp}</span>
+                    </div>
+                    {Array.isArray(d.payload?.reasons) && d.payload.reasons.length > 0 && (
+                      <ul className="text-xs text-[var(--ink-2)] list-disc list-inside">
+                        {d.payload.reasons.map((r, rIdx) => (
+                          <li key={rIdx}>{r}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }

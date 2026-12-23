@@ -141,7 +141,7 @@ export function AccountModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#090909]/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-[#00E5FF]/65 w-full max-w-3xl space-y-6 relative bg-[#090909]/95 shadow-[0_0_60px_rgba(255,255,255,0.35)] text-[#FFFFFF]">
+      <div className="glass-panel p-6 sm:p-8 rounded-3xl border border-[var(--cobalt)]/65 w-full max-w-3xl space-y-6 relative bg-[#090909]/95 shadow-[var(--shadow-1)] text-[#FFFFFF]">
         <button
           onClick={onClose}
           className="absolute top-6 right-6 w-9 h-9 rounded-full bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 flex items-center justify-center text-[#FFFFFF] transition-colors"
@@ -150,8 +150,8 @@ export function AccountModal({
         </button>
 
         {/* Header */}
-        <div className="flex items-center gap-4 pb-4 border-b border-[#00E5FF]/30">
-          <div className="w-14 h-14 rounded-2xl bg-[#1E1E1E]/20 border border-[#00E5FF]/50 flex items-center justify-center text-[#FFFFFF] shadow-[0_0_20px_rgba(0,229,255,0.3)]">
+        <div className="flex items-center gap-4 pb-4 border-b border-[var(--cobalt)]/30">
+          <div className="w-14 h-14 rounded-2xl bg-[#1E1E1E]/20 border border-[var(--cobalt)]/50 flex items-center justify-center text-[#FFFFFF] shadow-[var(--shadow-1)]">
             <User className="w-7 h-7" />
           </div>
           <div>
@@ -163,11 +163,11 @@ export function AccountModal({
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-2 border-b border-[#00E5FF]/20 pb-3 font-mono text-xs">
+        <div className="flex gap-2 border-b border-[var(--cobalt)]/20 pb-3 font-mono text-xs">
           <button
             onClick={() => setActiveTab('profile')}
             className={`px-4 py-2 rounded-xl font-bold transition-all ${
-              activeTab === 'profile' ? 'bg-[#1E1E1E] text-[#090909] shadow-[0_0_15px_rgba(0,229,255,0.5)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
+              activeTab === 'profile' ? 'bg-[#1E1E1E] text-[#090909] shadow-[var(--shadow-1)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
             }`}
           >
             Google Profile & SSO
@@ -175,7 +175,7 @@ export function AccountModal({
           <button
             onClick={() => setActiveTab('settings')}
             className={`px-4 py-2 rounded-xl font-bold transition-all ${
-              activeTab === 'settings' ? 'bg-[#1E1E1E] text-[#090909] shadow-[0_0_15px_rgba(0,229,255,0.5)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
+              activeTab === 'settings' ? 'bg-[#1E1E1E] text-[#090909] shadow-[var(--shadow-1)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
             }`}
           >
             Dashboard Settings
@@ -183,7 +183,7 @@ export function AccountModal({
           <button
             onClick={() => setActiveTab('webhooks')}
             className={`px-4 py-2 rounded-xl font-bold transition-all ${
-              activeTab === 'webhooks' ? 'bg-[#1E1E1E] text-[#090909] shadow-[0_0_15px_rgba(0,229,255,0.5)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
+              activeTab === 'webhooks' ? 'bg-[#1E1E1E] text-[#090909] shadow-[var(--shadow-1)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
             }`}
           >
             Alert Webhooks
@@ -191,7 +191,7 @@ export function AccountModal({
           <button
             onClick={() => setActiveTab('security')}
             className={`px-4 py-2 rounded-xl font-bold transition-all ${
-              activeTab === 'security' ? 'bg-[#1E1E1E] text-[#090909] shadow-[0_0_15px_rgba(0,229,255,0.5)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
+              activeTab === 'security' ? 'bg-[#1E1E1E] text-[#090909] shadow-[var(--shadow-1)]' : 'bg-[#090909] text-[#FFFFFF] hover:text-[#FFFFFF]'
             }`}
           >
             Config Backup
@@ -212,7 +212,7 @@ export function AccountModal({
                     value={emailInput}
                     onChange={(e) => setEmailInput(e.target.value)}
                     placeholder="name@gmail.com"
-                    className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl pl-10 pr-4 py-2.5 text-[#FFFFFF] outline-none focus:border-[#00E5FF] shadow-inner"
+                    className="w-full bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl pl-10 pr-4 py-2.5 text-[#FFFFFF] outline-none focus:border-[var(--cobalt)] shadow-inner"
                   />
                 </div>
               </div>
@@ -227,12 +227,12 @@ export function AccountModal({
                     value={nameInput}
                     onChange={(e) => setNameInput(e.target.value)}
                     placeholder="Sarah Jenkins"
-                    className="w-full bg-[#090909] border border-[#00E5FF]/40 rounded-xl pl-10 pr-4 py-2.5 text-[#FFFFFF] outline-none focus:border-[#00E5FF] shadow-inner"
+                    className="w-full bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl pl-10 pr-4 py-2.5 text-[#FFFFFF] outline-none focus:border-[var(--cobalt)] shadow-inner"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-xl bg-[#1E1E1E]/20 flex items-center justify-center text-[#FFFFFF]">
                     <Shield className="w-5 h-5" />
@@ -248,7 +248,7 @@ export function AccountModal({
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="px-4 py-2 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[#00E5FF]/40 transition-all flex items-center gap-2"
+                    className="px-4 py-2 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[var(--cobalt)]/40 transition-all flex items-center gap-2"
                   >
                     <LogOut className="w-4 h-4" />
                     <span>Log Out</span>
@@ -256,7 +256,7 @@ export function AccountModal({
                 ) : (
                   <button
                     type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#1E1E1E] text-[#090909] font-bold shadow-[0_0_15px_rgba(0,229,255,0.5)] transition-all"
+                    className="px-4 py-2 rounded-xl bg-[#1E1E1E] text-[#090909] font-bold shadow-[var(--shadow-1)] transition-all"
                   >
                     Sign In with Google
                   </button>
@@ -266,7 +266,7 @@ export function AccountModal({
               <div className="pt-2 flex justify-end">
                 <button
                   type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-[#1E1E1E] hover:bg-[#1E1E1E] text-[#090909] font-bold text-xs shadow-[0_0_20px_rgba(0,229,255,0.5)] transition-all"
+                  className="px-6 py-2.5 rounded-xl bg-[#1E1E1E] hover:bg-[#1E1E1E] text-[#090909] font-bold text-xs shadow-[var(--shadow-1)] transition-all"
                 >
                   Save Profile Settings
                 </button>
@@ -276,7 +276,7 @@ export function AccountModal({
 
           {activeTab === 'settings' && (
             <div className="space-y-4 font-mono text-xs">
-              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
                 <div className="flex items-center gap-3">
                   <Bell className="w-5 h-5 text-[#FFFFFF]" />
                   <div>
@@ -297,7 +297,7 @@ export function AccountModal({
 
           {activeTab === 'webhooks' && (
             <div className="space-y-4 font-mono text-xs">
-              <div className="space-y-2 bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+              <div className="space-y-2 bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
                 <label className="text-[#FFFFFF] font-bold flex items-center gap-2">
                   <Bell className="w-4 h-4" /> Slack Webhook Dispatcher
                 </label>
@@ -306,13 +306,13 @@ export function AccountModal({
                     type="text"
                     value={slackWebhookUrl}
                     onChange={(e) => setSlackWebhookUrl(e.target.value)}
-                    className="flex-1 bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-[#FFFFFF] outline-none focus:border-[#00E5FF]"
+                    className="flex-1 bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl px-3 py-2 text-[#FFFFFF] outline-none focus:border-[var(--cobalt)]"
                   />
                   <button
                     type="button"
                     onClick={() => testWebhook('slack')}
                     disabled={testingSlack}
-                    className="px-4 py-2 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[#00E5FF]/40 transition-all flex items-center gap-2"
+                    className="px-4 py-2 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[var(--cobalt)]/40 transition-all flex items-center gap-2"
                   >
                     {testingSlack ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                     <span>Test</span>
@@ -320,7 +320,7 @@ export function AccountModal({
                 </div>
               </div>
 
-              <div className="space-y-2 bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+              <div className="space-y-2 bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
                 <label className="text-[#FFFFFF] font-bold flex items-center gap-2">
                   <Shield className="w-4 h-4" /> PagerDuty Routing Key
                 </label>
@@ -329,13 +329,13 @@ export function AccountModal({
                     type="text"
                     value={pagerDutyKey}
                     onChange={(e) => setPagerDutyKey(e.target.value)}
-                    className="flex-1 bg-[#090909] border border-[#00E5FF]/40 rounded-xl px-3 py-2 text-[#FFFFFF] outline-none focus:border-[#00E5FF]"
+                    className="flex-1 bg-[#090909] border border-[var(--cobalt)]/40 rounded-xl px-3 py-2 text-[#FFFFFF] outline-none focus:border-[var(--cobalt)]"
                   />
                   <button
                     type="button"
                     onClick={() => testWebhook('pagerduty')}
                     disabled={testingPd}
-                    className="px-4 py-2 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[#00E5FF]/40 transition-all flex items-center gap-2"
+                    className="px-4 py-2 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[var(--cobalt)]/40 transition-all flex items-center gap-2"
                   >
                     {testingPd ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                     <span>Test</span>
@@ -347,7 +347,7 @@ export function AccountModal({
 
           {activeTab === 'security' && (
             <div className="space-y-4 font-mono text-xs">
-              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
                 <div className="flex items-center gap-3">
                   <Download className="w-5 h-5 text-[#FFFFFF]" />
                   <div>
@@ -358,13 +358,13 @@ export function AccountModal({
                 <button
                   type="button"
                   onClick={handleExportJson}
-                  className="px-4 py-2.5 rounded-xl bg-[#1E1E1E] hover:bg-[#1E1E1E] text-[#090909] font-bold shadow-[0_0_15px_rgba(0,229,255,0.5)] transition-all flex items-center gap-2"
+                  className="px-4 py-2.5 rounded-xl bg-[#1E1E1E] hover:bg-[#1E1E1E] text-[#090909] font-bold shadow-[var(--shadow-1)] transition-all flex items-center gap-2"
                 >
                   <Download className="w-4 h-4" /> Export JSON
                 </button>
               </div>
 
-              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[#00E5FF]/30">
+              <div className="flex items-center justify-between bg-[#090909] p-4 rounded-2xl border border-[var(--cobalt)]/30">
                 <div className="flex items-center gap-3">
                   <FileText className="w-5 h-5 text-[#FFFFFF]" />
                   <div>
@@ -375,7 +375,7 @@ export function AccountModal({
                 <button
                   type="button"
                   onClick={exportPdfReport}
-                  className="px-4 py-2.5 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[#00E5FF]/40 transition-all flex items-center gap-2"
+                  className="px-4 py-2.5 rounded-xl bg-[#1E1E1E]/20 hover:bg-[#1E1E1E]/30 text-[#FFFFFF] font-bold border border-[var(--cobalt)]/40 transition-all flex items-center gap-2"
                 >
                   <FileText className="w-4 h-4" /> Export PDF
                 </button>
@@ -386,7 +386,7 @@ export function AccountModal({
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={handleDrop}
                 className={`border-2 border-dashed rounded-2xl p-6 text-center transition-all ${
-                  isDragging ? 'border-[#00E5FF] bg-[#1E1E1E]/20' : 'border-[#00E5FF]/40 bg-[#090909]/50 hover:border-[#00E5FF]'
+                  isDragging ? 'border-[var(--cobalt)] bg-[#1E1E1E]/20' : 'border-[var(--cobalt)]/40 bg-[#090909]/50 hover:border-[var(--cobalt)]'
                 }`}
               >
                 <Upload className="w-8 h-8 text-[#FFFFFF] mx-auto mb-2 animate-bounce" />
@@ -417,10 +417,10 @@ export function AccountModal({
         </div>
 
         {/* Footer */}
-        <div className="flex justify-end pt-4 border-t border-[#00E5FF]/30">
+        <div className="flex justify-end pt-4 border-t border-[var(--cobalt)]/30">
           <button
             onClick={onClose}
-            className="px-6 py-2.5 rounded-xl bg-[#1E1E1E] text-[#090909] font-bold font-mono text-xs shadow-[0_0_20px_rgba(0,229,255,0.5)] hover:bg-[#1E1E1E] transition-all"
+            className="px-6 py-2.5 rounded-xl bg-[#1E1E1E] text-[#090909] font-bold font-mono text-xs shadow-[var(--shadow-1)] hover:bg-[#1E1E1E] transition-all"
           >
             Close
           </button>

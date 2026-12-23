@@ -45,9 +45,9 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({ onSendMessage, disab
 
   return (
     <div className="pt-4">
-      <form onSubmit={handleSubmit} className="chat-composer glass-panel rounded-3xl border border-[#00E5FF]/60 bg-[#090909]/95 p-3 shadow-[0_0_30px_rgba(255,255,255,0.15)] space-y-2">
+      <form onSubmit={handleSubmit} className="chat-composer glass-panel rounded-3xl border border-[var(--cobalt)]/60 bg-[#090909]/95 p-3 shadow-[var(--shadow-1)] space-y-2">
         {attachedFile && (
-          <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-[#1E1E1E]/15 border border-[#00E5FF]/30 text-xs font-mono text-[#FFFFFF]">
+          <div className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-[#1E1E1E]/15 border border-[var(--cobalt)]/30 text-xs font-mono text-[#FFFFFF]">
             <div className="flex items-center gap-2">
               <Paperclip className="w-3.5 h-3.5" />
               <span>{attachedFile}</span>
@@ -67,7 +67,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({ onSendMessage, disab
             type="button"
             onClick={handleFileUpload}
             title="Attach telemetry log or snapshot"
-            className="w-10 h-10 rounded-2xl bg-[#1E1E1E]/15 hover:bg-[#1E1E1E]/25 text-[#FFFFFF] border border-[#00E5FF]/30 flex items-center justify-center transition-all shadow-[0_0_10px_rgba(255,255,255,0.2)]"
+            className="w-10 h-10 rounded-2xl bg-[#1E1E1E]/15 hover:bg-[#1E1E1E]/25 text-[#FFFFFF] border border-[var(--cobalt)]/30 flex items-center justify-center transition-all shadow-[var(--shadow-1)]"
           >
             <Plus className="w-5 h-5" />
           </button>
@@ -78,7 +78,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({ onSendMessage, disab
             onChange={(e) => setInputText(e.target.value)}
             disabled={disabled}
             placeholder={isRecording ? "Listening to your voice..." : "Ask SRE AI about cluster telemetry, logs, or auto-remediation..."}
-            className="h-12 min-w-0 flex-1 rounded-xl border border-[#00E5FF]/55 !bg-[#090909] px-4 py-0 font-mono text-xs leading-[3rem] !text-[#FFFFFF] outline-none placeholder:!text-[#FFFFFF] placeholder:opacity-75 focus:border-[#FFFFFF] focus:ring-2 focus:ring-[#00E5FF]/50"
+            className="h-12 min-w-0 flex-1 rounded-xl border border-[var(--cobalt)]/55 !bg-[#090909] px-4 py-0 font-mono text-xs leading-[3rem] !text-[#FFFFFF] outline-none placeholder:!text-[#FFFFFF] placeholder:opacity-75 focus:border-[#FFFFFF] focus:ring-2 focus:ring-[var(--cobalt)]/50"
           />
 
           <button
@@ -87,8 +87,8 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({ onSendMessage, disab
             title="Voice input"
             className={`w-10 h-10 rounded-2xl border flex items-center justify-center transition-all ${
               isRecording
-                ? 'bg-[#1E1E1E]/30 text-[#FFFFFF] border-[#00E5FF] animate-pulse'
-                : 'bg-[#1E1E1E]/15 hover:bg-[#1E1E1E]/25 text-[#FFFFFF] border-[#00E5FF]/30 shadow-[0_0_10px_rgba(255,255,255,0.2)]'
+                ? 'bg-[#1E1E1E]/30 text-[#FFFFFF] border-[var(--cobalt)] animate-pulse'
+                : 'bg-[#1E1E1E]/15 hover:bg-[#1E1E1E]/25 text-[#FFFFFF] border-[var(--cobalt)]/30 shadow-[var(--shadow-1)]'
             }`}
           >
             <Mic className="w-5 h-5" />
@@ -97,7 +97,7 @@ export const ChatInputBar: React.FC<ChatInputBarProps> = ({ onSendMessage, disab
           <button
             type="submit"
             disabled={disabled || (!inputText.trim() && !attachedFile)}
-            className="flex h-11 shrink-0 items-center gap-2 rounded-2xl border border-[#00E5FF] bg-[#FFFFFF] px-5 font-mono text-xs font-bold text-[#090909] shadow-[0_0_20px_rgba(0,229,255,0.5)] transition-colors hover:bg-[#FFFFFF] disabled:cursor-not-allowed disabled:opacity-50"
+            className="flex h-11 shrink-0 items-center gap-2 rounded-2xl border border-[var(--cobalt)] bg-[#FFFFFF] px-5 font-mono text-xs font-bold text-[#090909] shadow-[var(--shadow-1)] transition-colors hover:bg-[#FFFFFF] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <span>Send</span>
             <Send className="w-4 h-4" />

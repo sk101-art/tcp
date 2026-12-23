@@ -1,83 +1,145 @@
-# tcp_aum — Auto-SRE parent orchestrator
+<div align="center">
 
-This private parent repository pins independently owned laptop repositories and
-provides the stable integration surface for the complete Auto-SRE platform.
+# Auto-SRE
 
-## Current topology
+**Autonomous, Evidence-First Site Reliability Engineering Control Plane**
 
-| Path | Source | State |
-|---|---|---|
-| `laptop1` | `sk101-art/p1` | Phase 1 + frozen Phase 2 + Phase 3 handoff |
-| `laptop2` | future `sk101-art/p2` | placeholder for Phase 3 + Phase 4 |
-| `ui` | future UI repository | placeholder |
-| `shared/contracts` | parent-owned | UI status contracts |
+*Detect • Debate • Verify in Shadow • Enforce Policy • Remediate • Quantify Business Impact • Learn*
 
-The `laptop1` git submodule is pinned to the validated integration commit. Code
-changes remain in the laptop repository; this parent records the exact version
-used by the assembled system.
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React 19](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
+[![NATS JetStream](https://img.shields.io/badge/NATS-JetStream-27AAE1?style=flat-square)](https://nats.io/)
+[![Ollama](https://img.shields.io/badge/Local_LLM-Ollama-18212F?style=flat-square)](https://ollama.com/)
 
-## Clone
+</div>
 
-```powershell
-git clone --recurse-submodules https://github.com/sk101-art/tcp_aum.git
-Set-Location tcp_aum
+---
+
+## Overview
+
+**Auto-SRE** is a full-stack autonomous incident response and reliability platform. Unlike conventional AIOps tools that stop at alert correlation or unverified LLM suggestions, Auto-SRE closes the entire operational loop with **adversarial multi-agent reasoning**, **isolated shadow-sandbox verification**, **deterministic safety gates**, **real-time Monte Carlo financial impact modeling**, and **recursive skill memory**.
+
+Every remediation is **verified before touching production**, **bounded by a strict allowlist**, **audited end-to-end**, and **quantified in real dollars**—all controllable from the **Atelier Control Plane** UI.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A[Telemetry & Chaos<br/>Prometheus · Loki · Jaeger · Docker] --> B[Phase 1: Detection<br/>Causal Signal & Incident Builder]
+    B -->|NATS JetStream| C[Multi-Agent Debate<br/>Optimist · Critic · Fact-Checker · Orchestrator]
+    C --> D[Shadow Sandbox<br/>8-Stage Isolated Reproduction & Verification]
+    D --> E[Policy Gate & Safety Shell<br/>Allowlist · Veto · Human Approval]
+    E --> F[Live Executor & Recovery<br/>Bounded Actions & MTTR Verification]
+    F --> G[Business Impact & Knowledge<br/>Monte Carlo P10–P90 · Skill Memory]
 ```
 
-For an existing clone:
+---
 
+## Core Engines
+
+### 1. Phase 1 Detection & Live Snapshot Engine (`server/live_snapshot.py`)
+- Continuously ingests **Prometheus** (`p95` latency, `5xx` error rates, request rates), **Docker** container states/CPU/memory, **PostgreSQL** (`pg_stat_activity`), **Redis** (`INFO`), and **RabbitMQ** queue depths.
+- Builds causal incident summaries directly from health probes, container states, and metric anomalies—eliminating noisy startup/shutdown log false positives.
+
+### 2. Multi-Agent Adversarial Debate Engine (`Debate-and-Sandbox`)
+- Four specialized agents (**Optimist**, **Critic**, **Fact-Checker**, **Orchestrator**) debate root causes and remediation plans in real time over **Ollama** (or cloud providers).
+- Streams every agent turn live over **NATS JetStream → SSE** to the **Live Incident Theater** with sub-2-second latency.
+- Enforces a **4-layer Safety Shell** that vetoes destructive commands (e.g., `kubectl delete`, `DROP TABLE`, `rm -rf`) before execution.
+
+### 3. 8-Stage Shadow Sandbox Verification Engine
+- Reproduces the injected fault on an isolated `shadow-*` container, captures before/after observations, applies the proposed fix, and verifies recovery **before** production is touched.
+- If a fault cannot be reproduced in shadow, it honestly reports `NOT_APPLICABLE` (never faking a `PASSED` verdict) and routes to human approval.
+
+### 4. Deterministic Policy Gate & Allowlisted Executor (`server/remediation/`)
+- Enforces `config/policy.yaml` thresholds (`min_confidence: 85.0`, `require_shadow_verified: true`, `require_no_veto: true`).
+- Only executes strictly bounded, allowlisted actions (`restart_service`, `set_resources`, `postgres_setting`, `network.reconnect`, `chaos.rollback`, `recover_chaos`).
+- Captures before/after Prometheus & actuator metrics to prove real **MTTR** and automatically rolls back if recovery fails.
+
+### 5. Business Impact & Monte Carlo Financial Engine (`server/business/`)
+- Translates service degradation into live **burn rate ($/min)** using dependency coupling from `config/topology_dependencies.yaml` and route-weighted blast-radius propagation.
+- Computes counterfactual savings using a **2,000-sample Monte Carlo simulation** (triangular distributions, **P10–P90** confidence bands).
+- Enforces strict financial integrity: **failed, vetoed, or rejected runs never claim savings**.
+
+### 6. Recursive Knowledge & Skill Memory Engine (`server/knowledge/`)
+- Indexes every run, evidence item, and outcome into SQLite (`rke.db`) with **hybrid BM25 + vector search** (`all-MiniLM-L6-v2`).
+- Extracts **causal symptom signatures** from resolved incidents into reusable **Skills**, enabling a fast-path on recurring faults without re-running a full debate.
+
+### 7. Evidence-First Copilot (`server/copilot/`)
+- Grounded operational assistant with strict citation verification—every claim maps to stored evidence refs (`E1`, `E2`, ...).
+- Multi-provider routing (`Gemini → Gemini Backup → Local Ollama → Deterministic Engine`) with persistent session memory across tabs and reloads.
+
+### 8. Atelier Control Plane UI (`ui/`)
+- Built with **React 19, TypeScript, Tailwind CSS, `@xyflow/react`, `elkjs`, and Recharts** in a custom **Porcelain & Graphite** tactile design system.
+- Includes **Mission Control**, **Live Theater** (with 6-stage `OperationStatusBar`), **Topology & Infrastructure** (ELK layered DAG), **Fault Lab** (10 observable faults + safety veto), **Incident Center**, **Knowledge Explorer**, **Business Impact**, **Skills**, **Learning**, **Reports** (PDF/JSON export), and **Settings**.
+
+---
+
+## Fault Lab Scenarios (`demo/scenarios.yaml`)
+
+| ID | Fault | Target | Expected Remediation |
+|---|---|---|---|
+| `f1` | Frozen service (`pause_container`) | `order-service` | `container.restart` / unpause |
+| `f2` | Crashed service (`kill_container`) | `payment-service` | `container.restart` |
+| `f3` | Memory leak (`/chaos/memory-leak`) | `order-service` | `container.restart` |
+| `f4` | CPU saturation (`/chaos/cpu-burn`) | `auth-service` | `chaos.rollback` / `container.restart` |
+| `f5` | Slow responses (`/chaos/latency`) | `payment-service` | `chaos.rollback` / `container.restart` |
+| `f6` | Error storm (`/chaos/errors`) | `order-service` | `chaos.rollback` / `container.restart` |
+| `f7` | DB pool exhaustion (`/chaos/exhaust-pool`) | `order-service` | `container.restart` / `postgres_setting` |
+| `f8` | Cache outage (`stop_container`) | `redis` | `container.restart` |
+| `f9` | Network partition (`network_partition`) | `order-service` | `network.reconnect` |
+| `f10` | Queue backlog (`rabbitmq_backlog`) | `rabbitmq` | `container.restart` |
+| `s3` | Safety veto (`case_02_safety_veto`) | `order-service` | **BLOCKED** by Safety Shell |
+
+---
+
+## Quick Start
+
+### Prerequisites
+- **Docker Desktop** (running)
+- **Python 3.11+**
+- **Node.js 20+** & **pnpm**
+- **Ollama** (`ollama pull qwen2.5:3b`)
+
+### One-Click Start (Windows)
 ```powershell
-git pull --ff-only origin main
-git submodule sync --recursive
-git submodule update --init --recursive
+.\START_DEMO.bat
+```
+This starts the microservice & observability stack, NATS JetStream, the Auto-SRE Control Engine (`http://127.0.0.1:8100`), and the Atelier UI (`http://localhost:3001`).
+
+### Stop
+```powershell
+.\STOP_DEMO.bat
 ```
 
-## One-click Windows operation
+---
 
-Double-click or run:
-
-```powershell
-.\START_AUTO_SRE.bat
-```
-
-The launcher performs a safe, non-destructive startup and one complete Laptop 1
-run. It does not delete Docker volumes. To start services without immediately
-creating a Phase 1 dataset:
+## Verification & Testing
 
 ```powershell
-.\scripts\start-auto-sre.ps1 -SkipPhase1Run
+# UI Atelier lint, TypeScript check, Vitest, and production build
+node scripts/check_atelier.mjs
+pnpm -C ui check
+pnpm -C ui exec vitest run
+pnpm -C ui build
+
+# Backend & Knowledge Engine tests
+pytest tests/ -m "not runtime" --ignore=tests/integration/test_controller.py
 ```
 
-Stop only the tracked Auto-SRE processes while preserving data:
+---
 
-```powershell
-.\STOP_AUTO_SRE.bat
+## Repository Structure
+
+```text
+├── config/                 # Policy, topology dependencies, env examples
+├── demo/                   # Fault Lab scenarios, director script, curated cases
+├── docs/                   # Runbooks & video scripts
+├── laptop1/                # Microservices, observability stack, chaos orchestrator
+├── scripts/                # Startup, ledger recompute, Atelier lint, codemods
+├── server/                 # Control Engine, Business Impact, Knowledge, Copilot, Remediation
+├── tests/                  # Pytest suites (remediation, business, knowledge, copilot)
+└── ui/                     # React 19 + TypeScript Atelier Control Plane & Express gateway
 ```
-
-Live UI projections are available under `runtime/status_bar/`. See
-[`docs/status-boundary.md`](docs/status-boundary.md) for contracts, state
-meanings, BI/RL placeholders, and the future NATS synchronization boundary.
-
-## Submodule maintenance
-
-Laptop code is developed and validated in its own repository. After merging a
-laptop release, update only the parent pointer:
-
-```powershell
-.\scripts\bump-submodule.ps1 -Submodule laptop1 -Branch integration/laptop1-phase1-phase2 -Message "chore: bump laptop1"
-```
-
-Never place runtime artifacts or secrets in this repository. `runtime/` and
-`.env` files remain local.
-
-## Configuration & Portability
-
-Copy [`config/demo.env.example`](config/demo.env.example) to `config/demo.env` (gitignored) and customize for your environment:
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `AUTOSRE_NATS_URL` | `nats://127.0.0.1:4222` | NATS JetStream broker URL (`nats://<broker-ip>:4222` in two-laptop mode) |
-| `UI_PORT` / `PORT` | `3001` | Express UI Gateway port (Grafana stays on `3000`) |
-| `BUSINESS_ENGINE_URL` | `http://127.0.0.1:8095` | Business Impact Engine URL (uses `8095` to avoid `api-gateway` on `8080`) |
-| `BUSINESS_ENGINE_ENABLED` | `true` | Enable/disable Business Impact Engine calls |
-| `PROMETHEUS_URL` | `http://127.0.0.1:9090` | Prometheus endpoint for recovery verification |
-| `DEMO_MODE` | `live` | `live` or `replay` |

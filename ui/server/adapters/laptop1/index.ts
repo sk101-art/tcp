@@ -426,37 +426,80 @@ domainRouter.get("/system/snapshot", async (req, res) => {
 });
 
 // ==========================================
-// BUSINESS ENGINE ENDPOINTS
+// BUSINESS ENGINE ENDPOINTS (Native primary + optional external adapter)
 // ==========================================
 
-domainRouter.get("/business/profile", async (req, res) => {
-  try {
-    const profile = await getBusinessProfile();
-    if (profile) {
-      res.json({ status: "ok", profile });
-    } else {
-      res.status(404).json({ error: "Business profile not configured" });
-    }
-  } catch (error) {
-    console.error("[laptop1-adapter] Error in /business/profile:", error);
-    res.status(500).json({ error: "Internal Server Error" });
-  }
+domainRouter.get("/business/health", async (_req, res) => {
+  await proxyEngineJson("/api/business/health", "GET", res, undefined, 3000);
+});
+
+domainRouter.get("/business/presets", async (_req, res) => {
+  await proxyEngineJson("/api/business/presets", "GET", res, undefined, 3000);
+});
+
+domainRouter.get("/business/profile", async (_req, res) => {
+  await proxyEngineJson("/api/business/profile", "GET", res, undefined, 3000);
 });
 
 domainRouter.put("/business/profile", async (req, res) => {
+  await proxyEngineJson("/api/business/profile", "PUT", res, req.body, 5000);
+});
+
+domainRouter.get("/business/live", async (_req, res) => {
+  await proxyEngineJson("/api/business/live", "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/topology/graph", async (_req, res) => {
+  await proxyEngineJson("/api/topology/graph", "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/business/runs", async (req, res) => {
+  const limit = Number(req.query.limit || 20);
+  const inc = req.query.include_replay ? "&include_replay=1" : "";
+  await proxyEngineJson(`/api/business/runs?limit=${limit}${inc}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/business/runs/:runId", async (req, res) => {
+  await proxyEngineJson(`/api/business/runs/${encodeURIComponent(req.params.runId)}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.post("/business/runs/:runId/recompute", async (req, res) => {
+  await proxyEngineJson(`/api/business/runs/${encodeURIComponent(req.params.runId)}/recompute`, "POST", res, req.body, 10000);
+});
+
+domainRouter.get("/business/summary", async (req, res) => {
+  const w = encodeURIComponent(String(req.query.window || "7d"));
+  await proxyEngineJson(`/api/business/summary?window=${w}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.post("/business/what-if", async (req, res) => {
+  await proxyEngineJson("/api/business/what-if", "POST", res, req.body, 5000);
+});
+
+domainRouter.get("/business/stream", async (req, res) => {
+  const ctrl = new AbortController();
+  req.on("close", () => ctrl.abort());
   try {
-    const profile = req.body;
-    const success = await setBusinessProfile(profile);
-    if (success) {
-      res.json({ status: "profile_stored", profile_id: `org_${Date.now()}` });
-    } else {
-      res
-        .status(502)
-        .json({ error: "Could not store profile in Business Engine" });
+    const upstream = await fetch(`${ENGINE_API_BASE}/api/business/stream`, {
+      signal: ctrl.signal,
+    });
+    if (!upstream.ok || !upstream.body) {
+      res.status(502).json({ error: "Business stream unavailable" });
+      return;
     }
-  } catch (error) {
-    console.error("[laptop1-adapter] Error in PUT /business/profile:", error);
-    res.status(500).json({ error: "Internal Server Error" });
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+    const reader = upstream.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) res.write(Buffer.from(value));
+    }
+    res.end();
+  } catch {
+    if (!res.headersSent) res.status(502).end();
   }
 });
 
@@ -580,16 +623,6 @@ domainRouter.post("/incidents/:id/calculate-impact", async (req, res) => {
   }
 });
 
-domainRouter.get("/business/health", async (req, res) => {
-  try {
-    const healthy = await businessEngineHealthCheck();
-    res.json({ status: healthy ? "healthy" : "unhealthy" });
-  } catch (error) {
-    console.error("[laptop1-adapter] Error in /business/health:", error);
-    res.status(500).json({ error: "Internal Server Error" });
-  }
-});
-
 domainRouter.get("/business/incidents-with-impact", async (req, res) => {
   try {
     const limit = parseInt(req.query.limit as string) || 50;
@@ -666,22 +699,51 @@ domainRouter.get("/business/roi-projections", async (req, res) => {
 });
 
 domainRouter.get("/business/monthly-summary", async (req, res) => {
-  try {
-    const monthsBack = parseInt(req.query.months as string) || 12;
-    const summary = await getMonthlySummary(monthsBack);
+  const months = Number(req.query.months || 6);
+  await proxyEngineJson(`/api/business/monthly-summary?months=${months}`, "GET", res, undefined, 5000);
+});
 
-    if (summary) {
-      res.json({ status: "ok", summary, count: summary.length });
-    } else {
-      res.json({ status: "ok", summary: [], count: 0 });
-    }
-  } catch (error) {
-    console.error(
-      "[laptop1-adapter] Error in /business/monthly-summary:",
-      error
-    );
-    res.status(500).json({ error: "Internal Server Error" });
+domainRouter.get("/reports/export.json", async (req, res) => {
+  const runId = req.query.run_id ? `?run_id=${encodeURIComponent(String(req.query.run_id))}` : `?months=${Number(req.query.months || 12)}`;
+  try {
+    const upstream = await fetch(`${ENGINE_API_BASE}/api/reports/export.json${runId}`, { signal: AbortSignal.timeout(10000) });
+    const txt = await upstream.text();
+    res.status(upstream.status);
+    res.setHeader("Content-Type", "application/json");
+    res.setHeader("Content-Disposition", upstream.headers.get("content-disposition") || 'attachment; filename="autosre-report.json"');
+    res.send(txt);
+  } catch {
+    res.status(502).json({ error: "Engine service unreachable" });
   }
+});
+
+domainRouter.get("/reports/export.pdf", async (req, res) => {
+  const runId = req.query.run_id ? `?run_id=${encodeURIComponent(String(req.query.run_id))}` : "";
+  try {
+    const upstream = await fetch(`${ENGINE_API_BASE}/api/reports/export.pdf${runId}`, { signal: AbortSignal.timeout(15000) });
+    if (!upstream.ok) {
+      res.status(upstream.status).json({ error: "PDF generation failed" });
+      return;
+    }
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", upstream.headers.get("content-disposition") || 'attachment; filename="autosre-report.pdf"');
+    res.send(buf);
+  } catch {
+    res.status(502).json({ error: "Engine service unreachable" });
+  }
+});
+
+domainRouter.get("/settings/policy", async (_req, res) => {
+  await proxyEngineJson("/api/settings/policy", "GET", res, undefined, 5000);
+});
+
+domainRouter.put("/settings/policy", async (req, res) => {
+  await proxyEngineJson("/api/settings/policy", "PUT", res, req.body, 5000);
+});
+
+domainRouter.get("/about", async (_req, res) => {
+  await proxyEngineJson("/api/about", "GET", res, undefined, 5000);
 });
 
 // ==========================================
@@ -692,16 +754,17 @@ const ENGINE_API_BASE = process.env.ENGINE_API_URL || "http://127.0.0.1:8100";
 
 async function proxyEngineJson(
   upstreamPath: string,
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "PUT",
   res: any,
   body?: unknown,
   timeoutMs = 15000
 ) {
   try {
+    const hasBody = method === "POST" || method === "PUT";
     const upstream = await fetch(`${ENGINE_API_BASE}${upstreamPath}`, {
       method,
-      headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
-      body: method === "POST" ? JSON.stringify(body ?? {}) : undefined,
+      headers: hasBody ? { "Content-Type": "application/json" } : undefined,
+      body: hasBody ? JSON.stringify(body ?? {}) : undefined,
       signal: AbortSignal.timeout(timeoutMs),
     });
     const data = await upstream.json();
@@ -722,6 +785,135 @@ domainRouter.get("/runs/:runId/audit", async (req, res) => {
     "GET",
     res,
     undefined,
+    5000
+  );
+});
+
+domainRouter.get("/audit", async (req, res) => {
+  const limit = req.query.limit ? `?limit=${encodeURIComponent(String(req.query.limit))}` : "";
+  await proxyEngineJson(`/api/audit${limit}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/policy", async (_req, res) => {
+  await proxyEngineJson("/api/policy", "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/rl/summary", async (_req, res) => {
+  await proxyEngineJson("/api/rl/summary", "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/scenarios", async (_req, res) => {
+  await proxyEngineJson("/api/scenarios", "GET", res, undefined, 5000);
+});
+
+domainRouter.post("/scenarios/:id/run", async (req, res) => {
+  await proxyEngineJson(
+    `/api/scenarios/${encodeURIComponent(req.params.id)}/run`,
+    "POST",
+    res,
+    req.body,
+    15000
+  );
+});
+
+domainRouter.post("/chaos/recover-all", async (req, res) => {
+  await proxyEngineJson("/api/chaos/recover-all", "POST", res, req.body, 15000);
+});
+
+domainRouter.get("/replay/recordings", async (_req, res) => {
+  await proxyEngineJson("/api/replay/recordings", "GET", res, undefined, 5000);
+});
+
+domainRouter.post("/replay/start", async (req, res) => {
+  const speed = req.query.speed ? `?speed=${encodeURIComponent(String(req.query.speed))}` : "";
+  await proxyEngineJson(`/api/replay/start${speed}`, "POST", res, req.body, 15000);
+});
+
+domainRouter.get("/live/snapshot", async (_req, res) => {
+  await proxyEngineJson("/api/live/snapshot", "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/live/stream", async (req, res) => {
+  const controller = new AbortController();
+  req.on("close", () => controller.abort());
+  try {
+    const upstream = await fetch(`${ENGINE_API_BASE}/api/live/stream`, {
+      signal: controller.signal,
+    });
+    if (!upstream.ok || !upstream.body) {
+      res.status(upstream.status || 502).json({ error: "Live stream unavailable" });
+      return;
+    }
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+    const reader = upstream.body.getReader();
+    const pump = async () => {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+      res.end();
+    };
+    await pump();
+  } catch (error) {
+    if (!res.headersSent) {
+      res.status(502).json({ error: "Live stream unreachable" });
+    } else {
+      res.end();
+    }
+  }
+});
+
+domainRouter.get("/copilot/status", async (_req, res) => {
+  await proxyEngineJson("/api/copilot/status", "GET", res, undefined, 5000);
+});
+
+domainRouter.post("/copilot/ask", async (req, res) => {
+  await proxyEngineJson("/api/copilot/ask", "POST", res, req.body, 45000);
+});
+
+domainRouter.get("/knowledge/runs", async (req, res) => {
+  const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
+  await proxyEngineJson(`/api/knowledge/runs${qs}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/knowledge/runs/:runId/timeline", async (req, res) => {
+  await proxyEngineJson(`/api/knowledge/runs/${encodeURIComponent(req.params.runId)}/timeline`, "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/knowledge/page/:pageId(*)", async (req, res) => {
+  await proxyEngineJson(`/api/knowledge/page/${encodeURIComponent(req.params.pageId)}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/knowledge/search", async (req, res) => {
+  const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
+  await proxyEngineJson(`/api/knowledge/search${qs}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.get("/skills", async (req, res) => {
+  const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
+  await proxyEngineJson(`/api/skills${qs}`, "GET", res, undefined, 5000);
+});
+
+domainRouter.post("/skills/:skillId/:action", async (req, res) => {
+  await proxyEngineJson(
+    `/api/skills/${encodeURIComponent(req.params.skillId)}/${encodeURIComponent(req.params.action)}`,
+    "POST",
+    res,
+    req.body,
+    5000
+  );
+});
+
+domainRouter.post("/runs/:runId/skill-choice", async (req, res) => {
+  await proxyEngineJson(
+    `/api/runs/${encodeURIComponent(req.params.runId)}/skill-choice`,
+    "POST",
+    res,
+    req.body,
     5000
   );
 });
@@ -748,7 +940,7 @@ domainRouter.post("/actions/:actionId/approve", async (req, res) => {
     "POST",
     res,
     req.body,
-    30000
+    120000
   );
 });
 

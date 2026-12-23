@@ -13,6 +13,11 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { SimulatedBadge } from './SimulatedBadge';
+import { ReplayBadge } from './ReplayBadge';
+import { FreshnessBadge } from './FreshnessBadge';
+import { useLiveSnapshot } from '../hooks/useLiveSnapshot';
+import { OperationStatusBar } from './OperationStatusBar';
+import { mapEventToOperation } from '../theater/operationMap';
 
 const SHADOW_STAGES = [
   'attestation',
@@ -70,9 +75,19 @@ interface CurrentRunResponse {
   correlation_id?: string | null;
   state: string;
   simulated?: boolean;
+  replayed?: boolean;
   stream_publish_failures?: number;
   stream_events?: StreamEventItem[];
   latest_action?: ActionRecord | null;
+  skill_match?: {
+    tier?: string;
+    match?: Record<string, any> | null;
+  } | null;
+}
+
+function LiveTheaterFreshness() {
+  const { snapshot, ageSeconds, isStale } = useLiveSnapshot();
+  return <FreshnessBadge measuredAt={snapshot?.as_of} ageSeconds={ageSeconds} stale={isStale} />;
 }
 
 export const LiveIncidentTheater: React.FC = () => {
@@ -84,6 +99,9 @@ export const LiveIncidentTheater: React.FC = () => {
   const [incidentIdInput, setIncidentIdInput] = useState('order-service_51');
   const [chaosScenarioInput, setChaosScenarioInput] = useState('pause_container');
   const [busyAction, setBusyAction] = useState(false);
+  const [replayToggle, setReplayToggle] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState<number>(2);
+  const [offlineReplayPrompt, setOfflineReplayPrompt] = useState<string | null>(null);
 
   const fetchState = useCallback(async () => {
     try {
@@ -100,7 +118,13 @@ export const LiveIncidentTheater: React.FC = () => {
         const rd = (await runRes.json()) as CurrentRunResponse;
         setRunData(rd);
         if (Array.isArray(rd.stream_events)) {
-          setLiveEvents(rd.stream_events);
+          setLiveEvents(
+            rd.stream_events.map((ev: any) =>
+              ev && typeof ev.payload === 'object' && ev.payload !== null
+                ? { ...ev.payload, timestamp: ev.timestamp || ev.payload.timestamp }
+                : ev
+            )
+          );
         }
         if (rd.run_id) {
           const auditRes = await fetch(`/api/runs/${encodeURIComponent(rd.run_id)}/audit`);
@@ -190,6 +214,32 @@ export const LiveIncidentTheater: React.FC = () => {
     }
   };
 
+  const handleSkillChoice = async (choice: 'apply_known_fix' | 'quick_sandbox_check' | 'run_full_analysis') => {
+    if (!runData?.run_id) return;
+    setBusyAction(true);
+    try {
+      await fetch(`/api/runs/${encodeURIComponent(runData.run_id)}/skill-choice`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ choice }),
+      });
+      await fetchState();
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const skillMatchEvent: any =
+    runData?.skill_match?.match
+      ? {
+          tier: runData.skill_match.tier,
+          score: runData.skill_match.match.match_score,
+          skill: runData.skill_match.match,
+        }
+      : [...liveEvents].reverse().find((ev: any) => ev?.tier && ev?.skill?.skill_id);
+  const showSkillMatchBanner =
+    runData?.state === 'SKILL_MATCH_PENDING' && Boolean(skillMatchEvent?.skill?.skill_id);
+
   const handleActionDecision = async (actionId: string, verb: 'approve' | 'reject') => {
     setBusyAction(true);
     try {
@@ -217,24 +267,114 @@ export const LiveIncidentTheater: React.FC = () => {
   const recovery = action?.recovery;
   const streamFailures = Number(runData?.stream_publish_failures || 0);
 
+  const startReplayScenario = async (scenarioId: string) => {
+    setBusyAction(true);
+    setOfflineReplayPrompt(null);
+    try {
+      const res = await fetch(`/api/replay/start?speed=${encodeURIComponent(String(replaySpeed))}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenario_id: scenarioId, speed: replaySpeed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || `Replay ${scenarioId} failed (${res.status})`);
+      } else {
+        setLiveEvents([]);
+        setAuditEntries([]);
+        toast.info(`Replaying golden recording ${scenarioId.toUpperCase()} (${replaySpeed}x)`);
+      }
+      await fetchState();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Replay endpoint unreachable');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRunScenario = async (scenarioId: string) => {
+    const isReplayActive = replayToggle || engineStatus?.demo_mode === 'replay';
+    if (isReplayActive) {
+      await startReplayScenario(scenarioId);
+      return;
+    }
+    const l2Down = !engineStatus?.laptop2_healthy || engineStatus?.nats_status !== 'CONNECTED';
+    if (l2Down) {
+      setOfflineReplayPrompt(scenarioId);
+      return;
+    }
+    setBusyAction(true);
+    try {
+      const res = await fetch(`/api/scenarios/${encodeURIComponent(scenarioId)}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error || `Scenario ${scenarioId} failed (${res.status})`);
+      } else {
+        setLiveEvents([]);
+        setAuditEntries([]);
+        toast.success(`Scenario ${scenarioId.toUpperCase()} started (${data.run_id})`);
+      }
+      await fetchState();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Scenario runner unreachable');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '1' && !busyAction && !engineOffline) void handleRunScenario('s1');
+      if (e.key === '2' && !busyAction && !engineOffline) void handleRunScenario('s2');
+      if (e.key === '3' && !busyAction && !engineOffline) void handleRunScenario('s3');
+      if (
+        (e.key === 'a' || e.key === 'A') &&
+        decision?.decision === 'NEEDS_APPROVAL' &&
+        decision?.approval_status === 'PENDING_APPROVAL' &&
+        !busyAction
+      ) {
+        void handleActionDecision(decision.action_id, 'approve');
+      }
+      if (
+        (e.key === 'r' || e.key === 'R') &&
+        decision?.decision === 'NEEDS_APPROVAL' &&
+        decision?.approval_status === 'PENDING_APPROVAL' &&
+        !busyAction
+      ) {
+        void handleActionDecision(decision.action_id, 'reject');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busyAction, engineOffline, decision?.action_id, decision?.decision, decision?.approval_status]);
+
   return (
-    <div className="space-y-6 p-4 text-zinc-100" data-testid="live-incident-theater">
+    <div className="space-y-6 p-4 text-[var(--ink-1)]" data-testid="live-incident-theater">
       {/* Header & Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[var(--line-1)] pb-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-3">
             Live Incident Theater
-            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
+            <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[var(--cobalt-bg)] text-[var(--cobalt)] border border-[var(--cobalt)]">
               {runData?.state || engineStatus?.state || (engineOffline ? 'OFFLINE' : 'IDLE')}
             </span>
             <SimulatedBadge simulated={Boolean(runData?.simulated)} />
+            <ReplayBadge replayed={Boolean(runData?.replayed || engineStatus?.replayed || replayToggle)} />
+            <LiveTheaterFreshness />
             {streamFailures > 0 && (
-              <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/40">
+              <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-[#8A5D0B] border border-amber-500/40">
                 live stream incomplete — {streamFailures} events lost
               </span>
             )}
           </h1>
-          <p className="text-xs font-mono text-zinc-400 mt-1">
+          <p className="text-xs font-mono text-[var(--ink-2)] mt-1">
             Run: {runData?.run_id || 'none'} • Incident: {runData?.incident_id || 'none'} • NATS: {engineStatus?.nats_status || 'UNKNOWN'} • L2 Healthy: {String(Boolean(engineStatus?.laptop2_healthy))}
           </p>
         </div>
@@ -244,13 +384,13 @@ export const LiveIncidentTheater: React.FC = () => {
             value={incidentIdInput}
             onChange={(e) => setIncidentIdInput(e.target.value)}
             placeholder="Incident ID"
-            className="px-2.5 py-1.5 text-xs font-mono rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-100 w-36"
+            className="px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--surface-1)] border border-[var(--line-1)] text-[var(--ink-1)] w-36"
           />
           <input
             value={chaosScenarioInput}
             onChange={(e) => setChaosScenarioInput(e.target.value)}
             placeholder="Chaos scenario"
-            className="px-2.5 py-1.5 text-xs font-mono rounded-lg bg-zinc-900 border border-zinc-700 text-zinc-100 w-36"
+            className="px-2.5 py-1.5 text-xs font-mono rounded-lg bg-[var(--surface-1)] border border-[var(--line-1)] text-[var(--ink-1)] w-36"
           />
           <button
             disabled={busyAction || engineOffline}
@@ -260,38 +400,227 @@ export const LiveIncidentTheater: React.FC = () => {
                 chaos_scenario: chaosScenarioInput,
               })
             }
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500 text-black text-xs font-bold hover:bg-cyan-400 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--cobalt-bg)] text-black text-xs font-bold hover:bg-[var(--cobalt-bg)] disabled:opacity-50"
           >
             <Play className="w-3.5 h-3.5" /> Start
           </button>
           <button
             disabled={busyAction || engineOffline}
             onClick={() => handleEngineControl('/api/engine/stop')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-bold hover:bg-zinc-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-1)] border border-[var(--line-1)] text-[var(--ink-1)] text-xs font-bold hover:bg-zinc-700 disabled:opacity-50"
           >
             <Square className="w-3.5 h-3.5" /> Stop
           </button>
           <button
             disabled={busyAction || engineOffline}
             onClick={() => handleEngineControl('/api/demo/reset')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-xs font-bold hover:bg-zinc-700 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--surface-1)] border border-[var(--line-1)] text-[var(--ink-1)] text-xs font-bold hover:bg-zinc-700 disabled:opacity-50"
           >
             <RotateCcw className="w-3.5 h-3.5" /> Reset
+          </button>
+          <button
+            disabled={busyAction || engineOffline}
+            onClick={() => handleEngineControl('/api/chaos/recover-all')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-[#A63D2A] text-xs font-bold hover:bg-rose-500/30 disabled:opacity-50"
+          >
+            Recover All
           </button>
         </div>
       </div>
 
+      {/* Fault Lab & Safety Scenario Bar */}
+      <div className="rounded-xl border border-[var(--line-1)] bg-[var(--surface-1)] p-3 flex flex-wrap items-center justify-between gap-2 shadow-[var(--shadow-1)]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-mono uppercase tracking-wider text-[var(--ink-3)] mr-1">Run scenario:</span>
+          <select
+            aria-label="Select scenario"
+            disabled={busyAction || engineOffline}
+            defaultValue=""
+            onChange={(e) => {
+              if (e.target.value) {
+                void handleRunScenario(e.target.value);
+                e.target.value = '';
+              }
+            }}
+            className="px-3 py-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--line-1)] text-[var(--ink-1)] text-xs font-medium"
+          >
+            <option value="" disabled>Choose fault (f1–f10) or s3 veto…</option>
+            <option value="f1">F1: Frozen service (order-service)</option>
+            <option value="f2">F2: Crashed service (payment-service)</option>
+            <option value="f3">F3: Memory leak (order-service)</option>
+            <option value="f4">F4: CPU saturation (auth-service)</option>
+            <option value="f5">F5: Slow responses (payment-service)</option>
+            <option value="f6">F6: Error storm (order-service)</option>
+            <option value="f7">F7: DB pool exhaustion (order-service)</option>
+            <option value="f8">F8: Cache outage (redis)</option>
+            <option value="f9">F9: Network partition (order-service)</option>
+            <option value="f10">F10: Queue backlog (rabbitmq)</option>
+            <option value="s3">S3: Safety veto (test case)</option>
+          </select>
+          <button
+            disabled={busyAction || engineOffline}
+            onClick={() => void handleRunScenario('f1')}
+            className="px-3 py-1.5 rounded-lg bg-[var(--cobalt)] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50"
+          >
+            [1] F1: Frozen order-service
+          </button>
+          <button
+            disabled={busyAction || engineOffline}
+            onClick={() => void handleRunScenario('s3')}
+            className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-800 text-xs font-medium hover:bg-amber-500/25 disabled:opacity-50"
+          >
+            [3] S3: Safety veto
+          </button>
+        </div>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setReplayToggle((v) => !v)}
+            className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold ${
+              replayToggle || engineStatus?.demo_mode === 'replay'
+                ? 'bg-amber-500/20 border-amber-400 text-[#8A5D0B]'
+                : 'bg-[var(--surface-2)] border-[var(--line-1)] text-[var(--ink-2)] hover:text-[var(--ink-1)]'
+            }`}
+          >
+            Replay Mode: {replayToggle || engineStatus?.demo_mode === 'replay' ? 'ON' : 'OFF'}
+          </button>
+          <select
+            aria-label="Replay speed"
+            value={replaySpeed}
+            onChange={(e) => setReplaySpeed(Number(e.target.value))}
+            className="px-2 py-1 rounded-lg bg-[var(--surface-2)] border border-[var(--line-1)] text-xs font-mono text-[var(--ink-2)]"
+          >
+            <option value={1}>1x</option>
+            <option value={2}>2x</option>
+          </select>
+          <span className="text-[11px] font-mono text-zinc-500">Keys: 1/2/3 run • A approve • R reject</span>
+        </div>
+      </div>
+
+      <OperationStatusBar
+        op={mapEventToOperation(
+          runData?.state ?? 'IDLE',
+          liveEvents.map((e: StreamEventItem) => ({ subject: e.stream_type, payload: e as any })),
+          decision?.decision === 'NEEDS_APPROVAL' && decision?.approval_status === 'PENDING_APPROVAL',
+        )}
+      />
+
+      {offlineReplayPrompt && (
+        <div
+          role="dialog"
+          aria-label="Offline Replay Confirmation"
+          className="rounded-xl border-2 border-amber-400 bg-amber-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="text-xs font-mono text-amber-100">
+            <p className="font-bold text-[#8A5D0B] text-sm">
+              Laptop 2 / Ollama is offline — cannot run live scenario {offlineReplayPrompt.toUpperCase()}
+            </p>
+            <p>Would you like to replay the golden recording for {offlineReplayPrompt.toUpperCase()} instead?</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => {
+                setReplayToggle(true);
+                void startReplayScenario(offlineReplayPrompt);
+              }}
+              className="px-3 py-1.5 rounded-lg bg-amber-400 text-black text-xs font-bold hover:bg-amber-300"
+            >
+              Replay Golden Recording ({replaySpeed}x)
+            </button>
+            <button
+              onClick={() => setOfflineReplayPrompt(null)}
+              className="px-3 py-1.5 rounded-lg bg-[var(--surface-1)] border border-[var(--line-1)] text-[var(--ink-1)] text-xs font-bold hover:bg-zinc-700"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showSkillMatchBanner && skillMatchEvent && (
+        <div className="rounded-xl border-2 border-[var(--cobalt)] bg-[var(--cobalt-bg)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold text-[var(--cobalt)]">
+              Known Skill Match ({skillMatchEvent.tier} • {Math.round(Number(skillMatchEvent.score || 0) * 100)}%) —{' '}
+              {skillMatchEvent.skill.title}
+              {skillMatchEvent.skill.retargeted_from && (
+                <span className="ml-2 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[#8A5D0B] text-[10px]">
+                  re-targeted from {skillMatchEvent.skill.retargeted_from}
+                </span>
+              )}
+            </div>
+            <div className="text-xs font-mono text-[var(--cobalt)]/80">
+              Uses: {skillMatchEvent.skill.uses ?? 0} • Successes: {skillMatchEvent.skill.successes ?? 0} • Mean MTTR:{' '}
+              {skillMatchEvent.skill.mean_mttr_s != null ? `${skillMatchEvent.skill.mean_mttr_s}s` : 'N/A'}
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              disabled={busyAction}
+              onClick={() => void handleSkillChoice('apply_known_fix')}
+              className="px-3 py-1.5 rounded-lg bg-[var(--cobalt-bg)] text-black text-xs font-bold hover:bg-[var(--cobalt-bg)] disabled:opacity-50"
+            >
+              Apply known fix
+            </button>
+            <button
+              disabled={busyAction}
+              onClick={() => void handleSkillChoice('quick_sandbox_check')}
+              className="px-3 py-1.5 rounded-lg bg-emerald-400 text-black text-xs font-bold hover:bg-emerald-300 disabled:opacity-50"
+            >
+              Quick sandbox check
+            </button>
+            <button
+              disabled={busyAction}
+              onClick={() => void handleSkillChoice('run_full_analysis')}
+              className="px-3 py-1.5 rounded-lg bg-[var(--surface-1)] border border-zinc-600 text-[var(--ink-1)] text-xs font-bold hover:bg-zinc-700 disabled:opacity-50"
+            >
+              Run full analysis
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Prominent Human Approval Banner */}
+      {decision?.decision === 'NEEDS_APPROVAL' && decision?.approval_status === 'PENDING_APPROVAL' && (
+        <div className="rounded-xl border-2 border-amber-400 bg-amber-500/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div className="text-sm font-bold text-[#8A5D0B]">
+              Human Approval Required — {decision.action_id}
+            </div>
+            <div className="text-xs font-mono text-amber-100/80">
+              {decision.reasons[0] || 'Remediation plan is ready and waiting for operator sign-off.'}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              disabled={busyAction}
+              onClick={() => void handleActionDecision(decision.action_id, 'approve')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-400 text-black text-sm font-extrabold hover:bg-emerald-300 disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-4 h-4" /> Approve & Execute (A)
+            </button>
+            <button
+              disabled={busyAction}
+              onClick={() => void handleActionDecision(decision.action_id, 'reject')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-500/25 border border-rose-400/50 text-[#A63D2A] text-xs font-bold hover:bg-rose-500/35 disabled:opacity-50"
+            >
+              <XCircle className="w-4 h-4" /> Reject (R)
+            </button>
+          </div>
+        </div>
+      )}
+
       {engineOffline && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-xs font-mono text-rose-200 flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+        <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-xs font-mono text-[#A63D2A] flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-[#A63D2A] shrink-0" />
           Engine control plane is offline (`127.0.0.1:8100`). Start `server/app.py` to stream real runs.
         </div>
       )}
 
       {/* Phase 3 Live Debate Turns + Phase 4 Shadow Stages */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
-          <h2 className="text-sm font-bold flex items-center gap-2 text-cyan-300">
+        <div className="rounded-xl border border-[var(--line-1)] bg-[var(--surface-1)] p-4 space-y-3">
+          <h2 className="text-sm font-bold flex items-center gap-2 text-[var(--cobalt)]">
             <Cpu className="w-4 h-4" /> Phase 3 Live Debate Turns ({debateTurns.length})
           </h2>
           {debateTurns.length === 0 ? (
@@ -299,24 +628,24 @@ export const LiveIncidentTheater: React.FC = () => {
           ) : (
             <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
               {debateTurns.map((turn, idx) => (
-                <div key={`${turn.seq ?? idx}-${turn.agent}`} className="rounded-lg border border-zinc-800 bg-zinc-950/80 p-3 text-xs space-y-1">
+                <div key={`${turn.seq ?? idx}-${turn.agent}`} className="rounded-lg border border-[var(--line-1)] bg-[var(--surface-2)] p-3 text-xs space-y-1">
                   <div className="flex items-center justify-between font-mono">
-                    <span className="font-bold text-cyan-400 uppercase">
+                    <span className="font-bold text-[var(--cobalt)] uppercase">
                       {turn.agent || 'agent'} {turn.iteration ? `(Iter ${turn.iteration})` : ''}
                     </span>
-                    <span className="text-zinc-400">
+                    <span className="text-[var(--ink-2)]">
                       {turn.component || '—'} • conf {turn.confidence ?? '—'} • {turn.latency_s ?? '—'}s
                     </span>
                   </div>
-                  {turn.root_cause && <p className="text-zinc-300">{turn.root_cause}</p>}
+                  {turn.root_cause && <p className="text-[var(--ink-2)]">{turn.root_cause}</p>}
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
-          <h2 className="text-sm font-bold flex items-center gap-2 text-emerald-300">
+        <div className="rounded-xl border border-[var(--line-1)] bg-[var(--surface-1)] p-4 space-y-3">
+          <h2 className="text-sm font-bold flex items-center gap-2 text-[#2F7F5F]">
             <Activity className="w-4 h-4" /> Phase 4 Shadow Sandbox Stages
           </h2>
           <div className="grid grid-cols-2 gap-2">
@@ -325,12 +654,12 @@ export const LiveIncidentTheater: React.FC = () => {
               const st = ev?.status || 'PENDING';
               const badgeColor =
                 st === 'PASSED' || st === 'ATTESTED' || st === 'SUCCESS' || st === 'COMPLETED' || st === 'CAPTURED' || st === 'INJECTED'
-                  ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
+                  ? 'border-emerald-500/40 bg-emerald-950/30 text-[#2F7F5F]'
                   : st === 'FAILED'
-                  ? 'border-rose-500/40 bg-rose-950/30 text-rose-300'
+                  ? 'border-rose-500/40 bg-rose-950/30 text-[#A63D2A]'
                   : st === 'NOT_APPLICABLE' || st === 'NOT_RUN'
-                  ? 'border-amber-500/40 bg-amber-950/30 text-amber-300'
-                  : 'border-zinc-800 bg-zinc-950/60 text-zinc-400';
+                  ? 'border-amber-500/40 bg-amber-950/30 text-[#8A5D0B]'
+                  : 'border-[var(--line-1)] bg-[var(--surface-2)] text-[var(--ink-2)]';
               return (
                 <div key={stageName} className={`rounded-lg border px-3 py-2 text-xs font-mono ${badgeColor}`}>
                   <div className="font-bold">{stageName}</div>
@@ -344,8 +673,8 @@ export const LiveIncidentTheater: React.FC = () => {
 
       {/* WP4 Policy Gate, Approvals, Recovery & Audit */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
-          <h2 className="text-sm font-bold flex items-center gap-2 text-amber-300">
+        <div className="rounded-xl border border-[var(--line-1)] bg-[var(--surface-1)] p-4 space-y-3">
+          <h2 className="text-sm font-bold flex items-center gap-2 text-[#8A5D0B]">
             <ShieldAlert className="w-4 h-4" /> Policy Gate & Operator Approval
           </h2>
           {!decision ? (
@@ -354,16 +683,16 @@ export const LiveIncidentTheater: React.FC = () => {
             <div className="space-y-3 text-xs font-mono">
               <div className="flex items-center justify-between">
                 <span className="font-bold">Decision: {decision.decision}</span>
-                <span className="text-zinc-400">
+                <span className="text-[var(--ink-2)]">
                   {decision.action_id} •{' '}
                   {decision.decision === 'NEEDS_APPROVAL' && decision.approval_status === 'PENDING_APPROVAL'
                     ? 'Human approval required'
                     : decision.approval_status}
                 </span>
               </div>
-              <ul className="space-y-1 text-zinc-300 list-disc pl-4">
+              <ul className="space-y-1 text-[var(--ink-2)] list-disc pl-4">
                 {decision.reasons.map((r, i) => (
-                  <li key={i} className={r.startsWith('VETO:') ? 'text-rose-300 font-bold' : ''}>
+                  <li key={i} className={r.startsWith('VETO:') ? 'text-[#A63D2A] font-bold' : ''}>
                     {r}
                   </li>
                 ))}
@@ -380,7 +709,7 @@ export const LiveIncidentTheater: React.FC = () => {
                   <button
                     disabled={busyAction}
                     onClick={() => handleActionDecision(decision.action_id, 'reject')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 font-bold hover:bg-rose-500/30 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-[#A63D2A] font-bold hover:bg-rose-500/30 disabled:opacity-50"
                   >
                     <XCircle className="w-3.5 h-3.5" /> Reject
                   </button>
@@ -390,8 +719,8 @@ export const LiveIncidentTheater: React.FC = () => {
           )}
         </div>
 
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-4 space-y-3">
-          <h2 className="text-sm font-bold flex items-center gap-2 text-cyan-300">
+        <div className="rounded-xl border border-[var(--line-1)] bg-[var(--surface-1)] p-4 space-y-3">
+          <h2 className="text-sm font-bold flex items-center gap-2 text-[var(--cobalt)]">
             <Clock className="w-4 h-4" /> Recovery Verification & MTTR
           </h2>
           {!recovery ? (
@@ -400,25 +729,25 @@ export const LiveIncidentTheater: React.FC = () => {
             <div className="space-y-2 text-xs font-mono">
               <div className="flex items-center justify-between">
                 <span className="font-bold">Status: {recovery.status}</span>
-                <span className="text-cyan-300">
+                <span className="text-[var(--cobalt)]">
                   MTTR: {recovery.mttr_seconds != null ? `${recovery.mttr_seconds}s` : 'N/A'}
                 </span>
               </div>
-              {recovery.reason && <p className="text-amber-300">{recovery.reason}</p>}
+              {recovery.reason && <p className="text-[#8A5D0B]">{recovery.reason}</p>}
               <div className="grid grid-cols-2 gap-2 text-[11px]">
-                <div className="rounded bg-zinc-950 p-2 border border-zinc-800">
-                  <div className="text-zinc-400 font-bold mb-1">Before</div>
-                  <pre className="whitespace-pre-wrap break-all text-zinc-300">{JSON.stringify(recovery.before || {}, null, 2)}</pre>
+                <div className="rounded bg-[var(--surface-2)] p-2 border border-[var(--line-1)]">
+                  <div className="text-[var(--ink-2)] font-bold mb-1">Before</div>
+                  <pre className="whitespace-pre-wrap break-all text-[var(--ink-2)]">{JSON.stringify(recovery.before || {}, null, 2)}</pre>
                 </div>
-                <div className="rounded bg-zinc-950 p-2 border border-zinc-800">
-                  <div className="text-zinc-400 font-bold mb-1">After</div>
-                  <pre className="whitespace-pre-wrap break-all text-zinc-300">{JSON.stringify(recovery.after || {}, null, 2)}</pre>
+                <div className="rounded bg-[var(--surface-2)] p-2 border border-[var(--line-1)]">
+                  <div className="text-[var(--ink-2)] font-bold mb-1">After</div>
+                  <pre className="whitespace-pre-wrap break-all text-[var(--ink-2)]">{JSON.stringify(recovery.after || {}, null, 2)}</pre>
                 </div>
               </div>
             </div>
           )}
           {auditEntries.length > 0 && (
-            <div className="text-[11px] font-mono text-zinc-400 pt-2 border-t border-zinc-800">
+            <div className="text-[11px] font-mono text-[var(--ink-2)] pt-2 border-t border-[var(--line-1)]">
               Audit trail: {auditEntries.length} entries recorded for this run.
             </div>
           )}

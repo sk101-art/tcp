@@ -1,227 +1,149 @@
-/* Premium four-color observatory: dark-brown workspace, alternating cream/slate panels, taupe controls, dynamic contrast. */
-import React, { useState } from 'react';
-import { Sidebar } from '../components/Sidebar';
-import { ChatArea } from '../components/ChatArea';
-import { ChatInputBar } from '../components/ChatInputBar';
-import { TopologyDashboard } from '../components/TopologyDashboard';
+import React, { useEffect, useState } from 'react';
+import { Sidebar, ViewMode } from '../components/Sidebar';
+import { TopHeader } from '../components/TopHeader';
+import { TopologyCanvas } from '../components/topology/TopologyCanvas';
 import { LiveIncidentTheater } from '../components/LiveIncidentTheater';
 import { BusinessImpactTab } from '../components/BusinessImpactTab';
 import { MissionControlDashboard } from '../components/MissionControlDashboard';
 import { IncidentCenter } from '../components/IncidentCenter';
-import { InfrastructureMonitoring } from '../components/InfrastructureMonitoring';
 import { AuditLog } from '../components/AuditLog';
 import { CopilotAssistant } from '../components/CopilotAssistant';
+import { KnowledgeExplorer } from '../components/KnowledgeExplorer';
 import { LearningModels } from '../components/LearningModels';
+import { SkillsPage } from '../components/SkillsPage';
 import { PolicyManagement } from '../components/PolicyManagement';
 import { ReportsAnalytics } from '../components/ReportsAnalytics';
-import { AccountModal } from '../components/AccountModal';
-import { initialMessages, initialChatHistory } from '../data/mockData';
-import { ChatMessage } from '../types';
-import { toast } from 'sonner';
+import { SettingsPage } from '../components/SettingsPage';
+import { FaultLabPage } from '../components/FaultLabPage';
+import { ReplayBadge } from '../components/ReplayBadge';
+import { Panel } from '../components/atelier';
+import { useAppStore } from '../stores/appStore';
+
+const PAGE_TITLES: Record<ViewMode, string> = {
+  'mission-control': 'Mission Control',
+  'live-theater': 'Live Incident Theater',
+  incidents: 'Incident Center',
+  topology: 'Topology & Infrastructure',
+  'fault-lab': 'Fault Lab',
+  copilot: 'Copilot',
+  knowledge: 'Knowledge Explorer',
+  'business-impact': 'Business Impact',
+  reports: 'Reports',
+  skills: 'Skills',
+  learning: 'Learning',
+  policy: 'Policies',
+  audit: 'Audit Log',
+  settings: 'Settings',
+};
 
 export default function Home() {
-  const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
-  const [chatHistory, setChatHistory] = useState(initialChatHistory);
-  const [activeChatId, setActiveChatId] = useState('h1');
-  const [isThinking, setIsThinking] = useState(false);
-  const [viewMode, setViewMode] = useState<
-    'chat' |
-    'mission-control' |
-    'live-theater' |
-    'incidents' |
-    'dashboard' |
-    'business-impact' |
-    'infrastructure' |
-    'audit' |
-    'copilot' |
-    'learning' |
-    'policy' |
-    'reports'
-  >('live-theater');
-  const [isAccountModalOpen, setIsAccountModalOpen] = useState(false);
-  const [userEmail, setUserEmail] = useState('sarah.jenkins.sre@gmail.com');
-  const [isLoggedIn, setIsLoggedIn] = useState(true);
+  const { theme, reduceMotion, presentationMode, setPresentationMode } = useAppStore();
+  const [viewMode, setViewMode] = useState<ViewMode>('mission-control');
+  const [isReplayMode, setIsReplayMode] = useState(false);
+  const [activeIncidentsCount, setActiveIncidentsCount] = useState(0);
+  const [healthyServices, setHealthyServices] = useState<number | null>(null);
+  const [totalServices, setTotalServices] = useState<number | null>(null);
+  const [operationSummary, setOperationSummary] = useState<string | null>(null);
 
-  const handleSendMessage = (text: string, attachments?: any[]) => {
-    const newUserMsg: ChatMessage = {
-      id: `msg-${Date.now()}`,
-      sender: 'user',
-      content: text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      attachments: attachments && attachments.length > 0 ? attachments : undefined
-    };
-
-    setMessages((prev) => [...prev, newUserMsg]);
-    setIsThinking(true);
-
-    setTimeout(() => {
-      setIsThinking(false);
-      const aiResponse: ChatMessage = {
-        id: `msg-ai-${Date.now()}`,
-        sender: 'ai',
-        content: `I have ingested your query regarding "${text}". \n\nTelemetry diagnostics indicate that ` +
-          (text.toLowerCase().includes('error') || text.toLowerCase().includes('fail')
-            ? 'an upstream service thread pool exhaustion in `auth-service-v2` is causing cascading 504 gateway timeouts. Recommended action: scale out pods and flush Redis cache.'
-            : 'all cluster nodes are operating within normal SLO thresholds (P99 latency: 42ms).'),
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        phases: [
-          {
-            id: 'p1',
-            title: 'Telemetry Stream Ingestion',
-            description: 'Analyzed Prometheus metrics and OpenTelemetry traces.',
-            duration: '142ms',
-            status: 'completed',
-            details: ['Inspected 45k metric samples', 'Evaluated SLO compliance']
-          },
-          {
-            id: 'p2',
-            title: 'Root Cause Correlation',
-            description: 'Correlated node memory pressure with thread pool starvation.',
-            duration: '210ms',
-            status: 'completed',
-            details: ['Confidence score: 99.1%', 'Identified bottleneck service']
-          }
-        ]
-      };
-      setMessages((prev) => [...prev, aiResponse]);
-    }, 1200);
-  };
-
-  const handleSelectChat = (id: string) => {
-    setActiveChatId(id);
-    const item = chatHistory.find(h => h.id === id);
-    if (item) {
-      toast.success(`Loaded session: ${item.title}`);
-      setViewMode('chat');
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('present') === '1') {
+      setPresentationMode(true);
     }
-  };
+    const v = params.get('view') as ViewMode | null;
+    if (v && v in PAGE_TITLES) {
+      setViewMode(v);
+    }
+  }, [setPresentationMode]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-theme', theme);
+    root.setAttribute('data-reduce-motion', String(reduceMotion));
+    root.setAttribute('data-present', String(presentationMode));
+  }, [theme, reduceMotion, presentationMode]);
+
+  useEffect(() => {
+    let active = true;
+    const poll = () => {
+      fetch('/api/engine/status')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!active || !d) return;
+          setIsReplayMode(Boolean(d.replayed || d.demo_mode === 'replay'));
+          const st = String(d.state || '').toUpperCase();
+          const running = st && !['IDLE', 'STOPPED', 'COMPLETED', 'FAILED', 'BLOCKED'].includes(st);
+          setActiveIncidentsCount(running ? 1 : 0);
+          setOperationSummary(running ? `${st.replace(/_/g, ' ')} · ${d.run_id || ''}` : null);
+        })
+        .catch(() => {});
+      fetch('/api/business/live')
+        .then((r) => (r.ok ? r.json() : null))
+        .then((b) => {
+          if (!active || !b?.services) return;
+          const svcs = (Object.values(b.services) as any[]).filter(
+            (c: any) => !String(c.name || '').startsWith('shadow-'),
+          );
+          const bizSet = new Set(['api-gateway', 'auth-service', 'order-service', 'payment-service', 'postgres-db', 'redis', 'rabbitmq']);
+          const biz = svcs.filter((c: any) => bizSet.has(String(c.name || '').toLowerCase()));
+          if (biz.length > 0) {
+            const h = biz.filter((c: any) => String(c.health || '').toLowerCase() === 'healthy').length;
+            setHealthyServices(h);
+            setTotalServices(biz.length);
+          }
+        })
+        .catch(() => {});
+    };
+    poll();
+    const t = window.setInterval(poll, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(t);
+    };
+  }, []);
 
   return (
-    <div className="command-stage h-screen w-screen text-[#FFFFFF] flex flex-col relative overflow-hidden font-sans">
-      <div className="workspace-shell flex-1 flex overflow-hidden relative z-10">
-        {/* Left Sidebar */}
-        <Sidebar
-          activeChatId={activeChatId}
-          onSelectChat={handleSelectChat}
-          viewMode={viewMode}
-          onToggleView={setViewMode}
-          onNewChat={() => {
-            setMessages(initialMessages);
-            setViewMode('chat');
-            toast.success('Started new SRE investigation session.');
-          }}
-          userEmail={userEmail}
-          isLoggedIn={isLoggedIn}
-          onOpenAccount={() => setIsAccountModalOpen(true)}
+    <div className="command-stage flex h-screen w-screen overflow-hidden bg-[var(--porcelain)] text-[var(--graphite)]">
+      <Sidebar viewMode={viewMode} onSelectView={setViewMode} />
+
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TopHeader
+          pageTitle={PAGE_TITLES[viewMode] || 'Auto-SRE'}
+          activeIncidentsCount={activeIncidentsCount}
+          healthyServices={healthyServices}
+          totalServices={totalServices}
+          operationSummary={operationSummary}
+          onOpenTheater={() => setViewMode('live-theater')}
         />
 
-        {/* Main Content Viewport uses the reclaimed top-bar space. */}
-        <main className="flex-1 overflow-hidden p-3 sm:p-4 flex flex-col relative z-10">
-          <div className="telemetry-rail shrink-0 mb-2 flex items-center justify-between gap-3 rounded-2xl px-3 py-2 sm:px-4" aria-label="Live system readout">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="signal-dot shrink-0" aria-hidden="true" />
-              <span className="mono-label text-[#FFFFFF] truncate">Live control plane / {viewMode === 'chat' ? 'incident analysis' : viewMode.replace('-', ' ')}</span>
-            </div>
-            <div className="hidden sm:flex items-center gap-4 text-[10px] font-mono text-[#FFFFFF]/80">
-              <span>CONTROL PLANE <strong className="text-[#00E5FF]">AUTOSRE</strong></span>
-              <span>STREAM <strong className="text-[#00E5FF]">SSE + NATS</strong></span>
-            </div>
+        {isReplayMode && (
+          <div className="mx-4 mb-2 flex items-center justify-between rounded-xl border border-[var(--warn)]/30 bg-[var(--warn-wash)] px-4 py-1.5 text-xs text-[var(--warn)]">
+            <span className="font-medium">REPLAY MODE ACTIVE — Recorded session playback</span>
+            <ReplayBadge replayed />
           </div>
-          {viewMode === 'chat' && (
-            <div className="max-w-5xl mx-auto w-full flex-1 flex flex-col h-full overflow-hidden rounded-[26px] border border-[#00E5FF]/70 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <div className="flex-1 overflow-y-auto px-2 py-1">
-                <ChatArea
-                  messages={messages}
-                  isThinking={isThinking}
-                  onQuickPrompt={(promptText) => handleSendMessage(promptText)}
-                />
-              </div>
-              <div className="shrink-0 pb-2 px-2">
-                <ChatInputBar
-                  onSendMessage={handleSendMessage}
-                  disabled={isThinking}
-                />
-              </div>
-            </div>
-          )}
+        )}
 
-          {viewMode === 'dashboard' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <TopologyDashboard />
-            </div>
-          )}
-
-          {viewMode === 'live-theater' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <LiveIncidentTheater />
-            </div>
-          )}
-
-          {viewMode === 'business-impact' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <BusinessImpactTab />
-            </div>
-          )}
-
-          {viewMode === 'mission-control' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <MissionControlDashboard />
-            </div>
-          )}
-
-          {viewMode === 'incidents' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <IncidentCenter />
-            </div>
-          )}
-
-          {viewMode === 'infrastructure' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <InfrastructureMonitoring />
-            </div>
-          )}
-
-          {viewMode === 'audit' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <AuditLog />
-            </div>
-          )}
-
-          {viewMode === 'copilot' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <CopilotAssistant />
-            </div>
-          )}
-
-          {viewMode === 'learning' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <LearningModels />
-            </div>
-          )}
-
-          {viewMode === 'policy' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <PolicyManagement />
-            </div>
-          )}
-
-          {viewMode === 'reports' && (
-            <div className="max-w-7xl mx-auto w-full flex-1 overflow-y-auto pb-8 px-3 rounded-[26px] border border-[#00E5FF]/75 bg-[#1E1E1E] shadow-[0_20px_48px_rgba(9,9,9,0.38)]">
-              <ReportsAnalytics />
-            </div>
-          )}
-        </main>
-      </div>
-
-      {/* Account & Google Auth Modal */}
-      <AccountModal
-        isOpen={isAccountModalOpen}
-        onClose={() => setIsAccountModalOpen(false)}
-        userEmail={userEmail}
-        setUserEmail={setUserEmail}
-        isLoggedIn={isLoggedIn}
-        setIsLoggedIn={setIsLoggedIn}
-      />
+        <div className="flex-1 overflow-y-auto px-4 pb-8 pt-2">
+          <div className="mx-auto w-full max-w-[1440px]">
+            {viewMode === 'mission-control' && <MissionControlDashboard />}
+            {viewMode === 'live-theater' && <LiveIncidentTheater />}
+            {viewMode === 'incidents' && <IncidentCenter />}
+            {viewMode === 'topology' && <TopologyCanvas />}
+            {viewMode === 'fault-lab' && <FaultLabPage />}
+            {viewMode === 'copilot' && <CopilotAssistant />}
+            {viewMode === 'knowledge' && <KnowledgeExplorer />}
+            {viewMode === 'business-impact' && <BusinessImpactTab />}
+            {viewMode === 'reports' && <ReportsAnalytics />}
+            {viewMode === 'skills' && <SkillsPage />}
+            {viewMode === 'learning' && <LearningModels />}
+            {viewMode === 'policy' && <PolicyManagement />}
+            {viewMode === 'audit' && <AuditLog />}
+            {viewMode === 'settings' && (
+              <SettingsPage onOpenImpact={() => setViewMode('business-impact')} />
+            )}
+          </div>
+        </div>
+      </main>
     </div>
   );
 }

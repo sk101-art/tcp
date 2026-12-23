@@ -1,0 +1,40 @@
+# Business Profile Configuration (copy to config/business_profile.yaml to customize)
+# Any field set to null falls back to the selected industry preset and is labelled as assumed.
+
+company:
+  preset: smb_ecommerce            # startup | smb_ecommerce | midmarket | enterprise
+  currency: USD                    # USD | INR (display conversion)
+  inr_per_usd: 83.0                # editable display conversion rate
+  business_hours_peak_factor: 1.0  # multiplier on traffic for peak hours
+  monthly_autosre_cost: null       # optional monthly Auto-SRE subscription/ops cost (enables ROI)
+
+traffic:                           # business-scale traffic per service (requests/min) at normal load
+  api-gateway: null
+  order-service: null
+  payment-service: null
+  auth-service: null
+
+revenue:
+  average_order_value: null        # money per completed order (USD)
+  checkout_conversion: null        # fraction [0..1] of order requests that become paid orders
+  cart_recovery_rate: null         # fraction [0..1] of failed checkouts that retry and succeed later
+  login_to_purchase_rate: null     # fraction [0..1] of logins that lead to a purchase
+
+people:
+  engineer_hourly_cost: null
+  engineers_manual_incident: null  # people pulled into a manual incident
+  engineers_autosre_incident: null # people involved when Auto-SRE handles it (approver)
+
+infra:
+  monthly_infrastructure_cost: null
+
+sla:
+  monthly_contract_value: null
+  availability_target: null        # e.g. 0.999
+  credit_percent_per_breach: null  # fraction [0..1] credit owed if target missed this month
+
+counterfactual:
+  manual_mttr_minutes: null        # how long a manual fix would take (assumption)
+
+latency:
+  abandonment_k_per_sec: null      # assumed abandonment slope per extra second of p95 latency (default 0.07)

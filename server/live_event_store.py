@@ -75,8 +75,12 @@ class LiveEventStore:
 
         self.latest_laptop2_heartbeat: Optional[Dict[str, Any]] = None
         self.laptop2_heartbeat_time: Optional[datetime] = None
+        self.replayed: bool = False
 
         self._subscribers: List[asyncio.Queue] = []
+
+    def set_replay_mode(self, enabled: bool) -> None:
+        self.replayed = bool(enabled)
 
     def is_heartbeat_fresh(self, max_stale_seconds: float = 15.0) -> bool:
         """Check if Laptop 2 heartbeat was received within max_stale_seconds."""
@@ -148,6 +152,13 @@ class LiveEventStore:
 
         run_id = self.active_run_id or "global"
         
+        raw_payload = raw_event.get("payload")
+        if (not raw_payload) and (
+            subject == "autosre.phase34.completed.v1"
+            or any(k in raw_event for k in ("phase_3", "phase_4", "final_outcome"))
+        ):
+            raw_payload = dict(raw_event)
+
         # Build canonical internal record structure
         record = {
             "sequence": len(self._runs_events.get(run_id, [])) + 1,
@@ -161,7 +172,7 @@ class LiveEventStore:
             "phase": raw_event.get("phase"),
             "component": raw_event.get("component"),
             "status": raw_event.get("status") or "SUCCESS",
-            "payload": raw_event.get("payload", {}),
+            "payload": raw_payload if raw_payload is not None else {},
             "metrics": raw_event.get("metrics"),
         }
 
@@ -299,7 +310,8 @@ class LiveEventStore:
         p4_summary = {}
         rl1_advisory = {}
         rl2_advisory = {}
-        final_outcome = "REMEDIATED_POSTGRES_MAX_CONNECTIONS"
+        final_outcome = ""
+        orchestrator_rc = ""
 
         for e in events:
             if not root_event_id and e.get("root_event_id"):
@@ -316,6 +328,9 @@ class LiveEventStore:
                 p2_summary = payload
             elif subj == "autosre.rl.laptop1.advisory.v1":
                 rl1_advisory = payload
+            elif subj == "autosre.phase3.debate.turn.v1":
+                if payload.get("stream_type") == "orchestrator" and payload.get("consensus_rc"):
+                    orchestrator_rc = str(payload["consensus_rc"])
             elif subj == "autosre.phase3.completed.v1":
                 p3_summary = payload
             elif subj == "autosre.rl.laptop2.decision.v1":
@@ -324,16 +339,29 @@ class LiveEventStore:
                 p4_summary = payload
             elif subj == "autosre.pipeline.completed.v1":
                 final_outcome = payload.get("final_outcome") or final_outcome
+            elif subj == "autosre.phase34.completed.v1":
+                if isinstance(payload.get("phase_3"), dict):
+                    p3_summary = payload["phase_3"]
+                if isinstance(payload.get("phase_4"), dict):
+                    p4_summary = payload["phase_4"]
+                if isinstance(payload.get("rl_advisory"), dict):
+                    rl2_advisory = payload["rl_advisory"]
+                final_outcome = payload.get("final_outcome") or final_outcome
 
-        detected_issue = p1_summary.get("anomaly") or "Service Error Rate Anomaly"
-        root_cause = p2_summary.get("selected_diagnosis") or "Database connection pool starvation"
-        phase3_decision = p3_summary.get("orchestrator_decision") or "REMEDIATE_POSTGRES_MAX_CONNECTIONS"
+        detected_issue = p1_summary.get("anomaly") or ""
+        root_cause = orchestrator_rc or p2_summary.get("selected_diagnosis") or ""
+        phase3_decision = p3_summary.get("orchestrator_decision") or ""
 
+        p4_target = p4_summary.get("target")
+        target_name = (
+            p4_target.get("canonical_name") or p4_target.get("container")
+            if isinstance(p4_target, dict)
+            else None
+        )
         remediation = {
-            "capability": p4_summary.get("execution_capability") or "postgres.setting.update",
-            "target": p4_summary.get("target", {}).get("container") if isinstance(p4_summary.get("target"), dict) else "postgres-db",
-            "before": "max_connections=100",
-            "after": "max_connections=200",
+            "capability": p4_summary.get("execution_capability"),
+            "target": target_name,
+            "execution_status": p4_summary.get("execution_status"),
         }
 
         is_simulated = any(
@@ -362,10 +390,13 @@ class LiveEventStore:
             "detected_issue": detected_issue,
             "root_cause": root_cause,
             "phase3_decision": phase3_decision,
+            "phase_3": p3_summary,
+            "phase_4": p4_summary,
+            "proposed_action": p3_summary.get("selected_intent"),
             "rl1_advisory": rl1_advisory,
             "rl2_advisory": rl2_advisory,
             "remediation": remediation,
-            "verification": {"status": "PASSED"},
+            "verification": {"status": p4_summary.get("verification_status") or "NOT_RUN"},
             "final_outcome": final_outcome,
             "resolved": True,
             "completed_at": datetime.now(timezone.utc).isoformat(),
@@ -487,7 +518,7 @@ class LiveEventStore:
 
         return stages
 
-    def subscribe() -> asyncio.Queue:
+    def subscribe(self) -> asyncio.Queue:
         """Subscribe to live stream updates."""
         q: asyncio.Queue = asyncio.Queue()
         self._subscribers.append(q)

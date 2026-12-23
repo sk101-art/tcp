@@ -7,3 +7,6 @@ __pycache__/
 laptop1-codex-validation/
 .chroma_memory_db_lease.json
 config/demo.env
+
+config/llm.env
+config/business_profile.yaml

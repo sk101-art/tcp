@@ -2894,3 +2894,20 @@ Once baseline sync passes (both runs succeed, isolation works):
 4. **Merge hardening:** If approved, integrate enhanced bridge.py + orchestration scripts
 5. **Phase 4:** Business Impact Engine integration
 6. **Phase 5:** UI Gateway integration + final freeze
+
+
+---
+
+## 77. Demo Readiness
+
+- **Demo Topology & Branches**:
+  - `tcp_aum`: `integration/ui-laptop1-live-sync` (ready for merge to `main` & `demo-v1` tag after user approval)
+  - `laptop1`: `demo/runtime-hygiene` (tracked clean)
+  - `Debate-and-Sandbox`: `demo/live-streaming` (required for both single-laptop and Shashank's two-laptop Laptop 2)
+- **One-Click Entrypoints**: `START_DEMO.bat` (`scripts/start-demo.ps1`) and `STOP_DEMO.bat` (`scripts/stop-demo.ps1`).
+- **Quickstart & Runbook**: Top section of `README.md` and `docs/DEMO_RUNBOOK.md` (night-before checklist, 3-minute presenter script, and failure playbook).
+- **Verified Acceptance**:
+  - `scripts/rehearse-demo.ps1 -Iterations 3`: **9/9 runs passed** (`s1` & `s2` `NEEDS_APPROVAL -> VERIFIED`, `s3` `BLOCKED` with `VETO:`; all `<182s`).
+  - §76.4 transport checks: distinct `correlation_id`s per run in `runtime/audit/corr_*.jsonl`, RL episodes written to `Debate-and-Sandbox/rl_engine/outbox/ep_*.learning_episode.json`, and `scripts/laptop1_result_consumer.py` restart-recovery verified (`status=STORED` after mid-run kill & restart).
+  - Offline Replay (`DEMO_MODE=replay`, Docker/Ollama stopped): `s1`/`s2` at `1x` & `s1` at `2x` (`VERIFIED`), `s3` (`BLOCKED` + `VETO:`), `REPLAY` / `REPLAYED` badges, and `DEMO_MODE=live` offline confirmation dialog verified.
+  - Note: `two-laptop` mode rehearsal requires Shashank's machine on `demo/live-streaming` over LAN and was not run on this single machine.

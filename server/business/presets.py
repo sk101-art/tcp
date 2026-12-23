@@ -1,0 +1,128 @@
+"""Industry presets with expected, low, and high ranges and calibration bands."""
+from __future__ import annotations
+
+from typing import Any, Dict
+
+PRESETS: Dict[str, Dict[str, Any]] = {
+    "startup": {
+        "id": "startup",
+        "label": "Seed / Early Startup",
+        "description": "Early-stage shop with lean engineering team and modest checkout volume.",
+        "calibration_band": {
+            "low": 25.0,
+            "high": 250.0,
+            "source": "Early-stage startup: roughly $25–$250 per minute (conservative small-team band)",
+        },
+        "fields": {
+            "traffic.api-gateway": {"expected": 35.0, "low": 15.0, "high": 70.0},
+            "traffic.order-service": {"expected": 6.0, "low": 3.0, "high": 12.0},
+            "traffic.payment-service": {"expected": 4.0, "low": 2.0, "high": 8.0},
+            "traffic.auth-service": {"expected": 15.0, "low": 8.0, "high": 30.0},
+            "revenue.average_order_value": {"expected": 40.0, "low": 25.0, "high": 70.0},
+            "revenue.checkout_conversion": {"expected": 0.50, "low": 0.35, "high": 0.65},
+            "revenue.cart_recovery_rate": {"expected": 0.25, "low": 0.10, "high": 0.40},
+            "revenue.login_to_purchase_rate": {"expected": 0.04, "low": 0.02, "high": 0.08},
+            "people.engineer_hourly_cost": {"expected": 45.0, "low": 30.0, "high": 75.0},
+            "people.engineers_manual_incident": {"expected": 2.0, "low": 1.0, "high": 3.0},
+            "people.engineers_autosre_incident": {"expected": 1.0, "low": 1.0, "high": 1.0},
+            "infra.monthly_infrastructure_cost": {"expected": 800.0, "low": 400.0, "high": 2000.0},
+            "sla.monthly_contract_value": {"expected": 0.0, "low": 0.0, "high": 0.0},
+            "sla.availability_target": {"expected": 0.995, "low": 0.99, "high": 0.999},
+            "sla.credit_percent_per_breach": {"expected": 0.0, "low": 0.0, "high": 0.0},
+            "counterfactual.manual_mttr_minutes": {"expected": 35.0, "low": 15.0, "high": 90.0},
+            "latency.abandonment_k_per_sec": {"expected": 0.07, "low": 0.04, "high": 0.12},
+        },
+    },
+    "smb_ecommerce": {
+        "id": "smb_ecommerce",
+        "label": "SMB E-Commerce",
+        "description": "Growing online store matching the 4-service checkout shop scale.",
+        "calibration_band": {
+            "low": 127.0,
+            "high": 1670.0,
+            "source": "Small business: roughly $127–$1,670 per minute (ITIC 2024, as reported)",
+        },
+        "fields": {
+            "traffic.api-gateway": {"expected": 120.0, "low": 60.0, "high": 240.0},
+            "traffic.order-service": {"expected": 25.0, "low": 12.0, "high": 45.0},
+            "traffic.payment-service": {"expected": 18.0, "low": 9.0, "high": 35.0},
+            "traffic.auth-service": {"expected": 60.0, "low": 30.0, "high": 120.0},
+            "revenue.average_order_value": {"expected": 55.0, "low": 35.0, "high": 95.0},
+            "revenue.checkout_conversion": {"expected": 0.60, "low": 0.45, "high": 0.75},
+            "revenue.cart_recovery_rate": {"expected": 0.25, "low": 0.10, "high": 0.40},
+            "revenue.login_to_purchase_rate": {"expected": 0.05, "low": 0.02, "high": 0.10},
+            "people.engineer_hourly_cost": {"expected": 60.0, "low": 35.0, "high": 100.0},
+            "people.engineers_manual_incident": {"expected": 3.0, "low": 2.0, "high": 5.0},
+            "people.engineers_autosre_incident": {"expected": 1.0, "low": 1.0, "high": 2.0},
+            "infra.monthly_infrastructure_cost": {"expected": 3000.0, "low": 1500.0, "high": 8000.0},
+            "sla.monthly_contract_value": {"expected": 0.0, "low": 0.0, "high": 0.0},
+            "sla.availability_target": {"expected": 0.999, "low": 0.995, "high": 0.9995},
+            "sla.credit_percent_per_breach": {"expected": 0.0, "low": 0.0, "high": 0.0},
+            "counterfactual.manual_mttr_minutes": {"expected": 45.0, "low": 20.0, "high": 120.0},
+            "latency.abandonment_k_per_sec": {"expected": 0.07, "low": 0.04, "high": 0.12},
+        },
+    },
+    "midmarket": {
+        "id": "midmarket",
+        "label": "Mid-Market Commerce",
+        "description": "Established multi-region commerce or B2B platform with dedicated SRE rotation.",
+        "calibration_band": {
+            "low": 1670.0,
+            "high": 5600.0,
+            "source": "Mid-market: roughly $1,670–$5,600 per minute (ITIC / Gartner mid-market band)",
+        },
+        "fields": {
+            "traffic.api-gateway": {"expected": 450.0, "low": 250.0, "high": 750.0},
+            "traffic.order-service": {"expected": 80.0, "low": 45.0, "high": 130.0},
+            "traffic.payment-service": {"expected": 60.0, "low": 35.0, "high": 100.0},
+            "traffic.auth-service": {"expected": 220.0, "low": 120.0, "high": 380.0},
+            "revenue.average_order_value": {"expected": 75.0, "low": 50.0, "high": 120.0},
+            "revenue.checkout_conversion": {"expected": 0.65, "low": 0.50, "high": 0.80},
+            "revenue.cart_recovery_rate": {"expected": 0.25, "low": 0.10, "high": 0.35},
+            "revenue.login_to_purchase_rate": {"expected": 0.06, "low": 0.03, "high": 0.10},
+            "people.engineer_hourly_cost": {"expected": 85.0, "low": 60.0, "high": 130.0},
+            "people.engineers_manual_incident": {"expected": 5.0, "low": 3.0, "high": 8.0},
+            "people.engineers_autosre_incident": {"expected": 1.0, "low": 1.0, "high": 2.0},
+            "infra.monthly_infrastructure_cost": {"expected": 15000.0, "low": 8000.0, "high": 30000.0},
+            "sla.monthly_contract_value": {"expected": 50000.0, "low": 20000.0, "high": 100000.0},
+            "sla.availability_target": {"expected": 0.999, "low": 0.999, "high": 0.9995},
+            "sla.credit_percent_per_breach": {"expected": 0.05, "low": 0.02, "high": 0.10},
+            "counterfactual.manual_mttr_minutes": {"expected": 40.0, "low": 20.0, "high": 90.0},
+            "latency.abandonment_k_per_sec": {"expected": 0.07, "low": 0.04, "high": 0.12},
+        },
+    },
+    "enterprise": {
+        "id": "enterprise",
+        "label": "Enterprise Platform",
+        "description": "High-volume enterprise transaction platform with strict SLAs and multi-team escalation.",
+        "calibration_band": {
+            "low": 5600.0,
+            "high": 16700.0,
+            "source": "Enterprise: roughly $5,600–$16,700 per minute (ITIC 2024 / Gartner)",
+        },
+        "fields": {
+            "traffic.api-gateway": {"expected": 1400.0, "low": 800.0, "high": 2200.0},
+            "traffic.order-service": {"expected": 220.0, "low": 130.0, "high": 350.0},
+            "traffic.payment-service": {"expected": 170.0, "low": 100.0, "high": 280.0},
+            "traffic.auth-service": {"expected": 700.0, "low": 400.0, "high": 1100.0},
+            "revenue.average_order_value": {"expected": 95.0, "low": 65.0, "high": 150.0},
+            "revenue.checkout_conversion": {"expected": 0.68, "low": 0.55, "high": 0.82},
+            "revenue.cart_recovery_rate": {"expected": 0.22, "low": 0.10, "high": 0.35},
+            "revenue.login_to_purchase_rate": {"expected": 0.06, "low": 0.03, "high": 0.10},
+            "people.engineer_hourly_cost": {"expected": 120.0, "low": 85.0, "high": 175.0},
+            "people.engineers_manual_incident": {"expected": 8.0, "low": 5.0, "high": 14.0},
+            "people.engineers_autosre_incident": {"expected": 2.0, "low": 1.0, "high": 3.0},
+            "infra.monthly_infrastructure_cost": {"expected": 60000.0, "low": 30000.0, "high": 120000.0},
+            "sla.monthly_contract_value": {"expected": 250000.0, "low": 100000.0, "high": 500000.0},
+            "sla.availability_target": {"expected": 0.9995, "low": 0.999, "high": 0.9999},
+            "sla.credit_percent_per_breach": {"expected": 0.10, "low": 0.05, "high": 0.15},
+            "counterfactual.manual_mttr_minutes": {"expected": 35.0, "low": 15.0, "high": 75.0},
+            "latency.abandonment_k_per_sec": {"expected": 0.07, "low": 0.04, "high": 0.12},
+        },
+    },
+}
+
+
+def get_preset(name: str) -> Dict[str, Any]:
+    key = (name or "smb_ecommerce").strip().lower()
+    return PRESETS.get(key, PRESETS["smb_ecommerce"])

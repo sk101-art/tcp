@@ -1,0 +1,55 @@
+# Service dependency graph and coupling factors for blast-radius propagation.
+# d_effective(caller) = max(d_caller, d_dep * coupling)
+# coupling: 1.0 = hard dependency, 0.3 = soft/cache dependency
+
+services:
+  api-gateway:
+    role: "Public ingress & routing"
+    mode: route_share
+    depends_on:
+      - target: auth-service
+        coupling: 0.5
+        flow: "Login & session auth"
+      - target: order-service
+        coupling: 1.0
+        flow: "Checkout"
+      - target: payment-service
+        coupling: 1.0
+        flow: "Checkout"
+  order-service:
+    role: "Cart & order orchestration"
+    depends_on:
+      - target: payment-service
+        coupling: 1.0
+        flow: "Checkout"
+      - target: postgres-db
+        coupling: 1.0
+        flow: "Order persistence"
+      - target: redis
+        coupling: 0.3
+        flow: "Order cache"
+      - target: rabbitmq
+        coupling: 0.4
+        kind: async
+        flow: "Order events & async confirmation"
+  auth-service:
+    role: "Authentication & session tokens"
+    depends_on:
+      - target: postgres-db
+        coupling: 1.0
+        flow: "Login & session auth"
+      - target: redis
+        coupling: 0.3
+        flow: "Session cache"
+  payment-service:
+    role: "Payment authorization & settlement"
+    depends_on:
+      - target: postgres-db
+        coupling: 1.0
+        flow: "Payment settlement"
+  postgres-db:
+    role: "Primary relational store"
+    depends_on: []
+  redis:
+    role: "Cache & rate-limit store"
+    depends_on: []

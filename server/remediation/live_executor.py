@@ -24,6 +24,8 @@ ALLOWED_ACTIONS = {
     "restart_service",
     "set_resources",
     "postgres_setting",
+    "network.reconnect",
+    "chaos.rollback",
 }
 
 ALLOWED_TARGETS = {
@@ -222,9 +224,15 @@ def plan_from_result(
         )
 
     phase3 = result.get("phase_3") or result.get("phase3") or result.get("phase3_decision") or {}
+    if not isinstance(phase3, dict):
+        phase3 = {}
     winning = phase3.get("winning_proposal") or phase3.get("selected_action") or {}
+    if not isinstance(winning, dict):
+        winning = {}
     intent = (
         result.get("intent")
+        or result.get("proposed_action")
+        or phase3.get("selected_intent")
         or winning.get("intent")
         or phase3.get("intent")
         or result.get("remediation")
@@ -394,6 +402,42 @@ class LiveExecutor:
             return {"type": stype, "target": target, "status": "REJECTED_TARGET"}
 
         container_name = container_map.get(target, target)
+
+        if stype == "network.reconnect":
+            network = str(step.get("network") or "laptop1_default")
+            if not network.startswith("laptop1_"):
+                return {"type": stype, "target": target, "network": network, "status": "REJECTED_NETWORK"}
+            cmd = ["docker", "network", "connect", network, container_name]
+            proc = self._runner(cmd, capture_output=True, text=True, timeout=30, check=False)
+            return {
+                "type": stype,
+                "target": target,
+                "network": network,
+                "status": "SUCCEEDED" if proc.returncode == 0 else "FAILED",
+                "returncode": proc.returncode,
+                "stderr": (proc.stderr or "")[-500:],
+            }
+
+        if stype == "chaos.rollback":
+            fault_name = str(step.get("fault_name") or "http_latency")
+            cmd = [
+                sys.executable,
+                str(PROJECT_ROOT / "laptop1" / "chaos_orchestrator.py"),
+                "--recover",
+                "--fault",
+                fault_name,
+                "--target",
+                target,
+            ]
+            proc = self._runner(cmd, cwd=str(PROJECT_ROOT), capture_output=True, text=True, timeout=30, check=False)
+            return {
+                "type": stype,
+                "target": target,
+                "fault_name": fault_name,
+                "status": "SUCCEEDED" if proc.returncode == 0 else "FAILED",
+                "returncode": proc.returncode,
+                "stderr": (proc.stderr or "")[-500:],
+            }
 
         if stype == "recover_chaos":
             fault_name = str(step.get("fault_name") or "")

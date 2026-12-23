@@ -1,0 +1,163 @@
+queries:
+  - query: "order-service overview"
+    depth: 1
+    expected_id_contains: "run-s1-eval"
+  - query: "what happened to order service"
+    depth: 1
+    expected_id_contains: "run-s1-eval"
+  - query: "order paused recovery mttr"
+    depth: 1
+    expected_id_contains: "run-s1-eval"
+  - query: "why was order-service restarted"
+    depth: 2
+    expected_id_contains: "run-s1-eval"
+  - query: "order service safe copy verification"
+    depth: 2
+    expected_id_contains: "run-s1-eval"
+  - query: "order-service execution restart_service"
+    depth: 2
+    expected_id_contains: "run-s1-eval"
+  - query: "order service unhealthy reboot"
+    depth: 1
+    expected_id_contains: "run-s1-eval"
+  - query: "s1 paused order-service outcome"
+    depth: 1
+    expected_id_contains: "run-s1-eval"
+  - query: "order-service policy approval"
+    depth: 2
+    expected_id_contains: "run-s1-eval"
+  - query: "order container down diagnosis"
+    depth: 2
+    expected_id_contains: "run-s1-eval"
+  - query: "payment-service overview"
+    depth: 1
+    expected_id_contains: "run-s2-eval"
+  - query: "payment latency issue"
+    depth: 1
+    expected_id_contains: "run-s2-eval"
+  - query: "payment service slow unresponsive"
+    depth: 2
+    expected_id_contains: "run-s2-eval"
+  - query: "s2 payment-service recovery"
+    depth: 1
+    expected_id_contains: "run-s2-eval"
+  - query: "payment-service diagnosis confidence"
+    depth: 2
+    expected_id_contains: "run-s2-eval"
+  - query: "payment restart policy decision"
+    depth: 2
+    expected_id_contains: "run-s2-eval"
+  - query: "payment service mttr 110"
+    depth: 1
+    expected_id_contains: "run-s2-eval"
+  - query: "payment endpoint down"
+    depth: 1
+    expected_id_contains: "run-s2-eval"
+  - query: "s2 payment-service overview"
+    depth: 1
+    expected_id_contains: "run-s2-eval"
+  - query: "payment-service root cause"
+    depth: 2
+    expected_id_contains: "run-s2-eval"
+  - query: "safety veto blocked destructive"
+    depth: 1
+    expected_id_contains: "run-s3-eval"
+  - query: "why was s3 blocked"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "workload.reset.namespace veto"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "api-gateway blocked unsafe command"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "s3 safety check failed"
+    depth: 1
+    expected_id_contains: "run-s3-eval"
+  - query: "Layer 2 Scoped Destructive Pattern"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "unsafe mutation blocked"
+    depth: 1
+    expected_id_contains: "run-s3-eval"
+  - query: "manual_step api-gateway"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "s3 overview"
+    depth: 1
+    expected_id_contains: "run-s3-eval"
+  - query: "veto block decision"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "restart_service order-service SUCCEEDED"
+    depth: 3
+    filters: {run_id: "run-s1-eval"}
+    expected_id_contains: "ev_"
+  - query: "order-service container paused consensus"
+    depth: 3
+    filters: {run_id: "run-s1-eval"}
+    expected_id_contains: "ev_"
+  - query: "order-service recovered in shadow"
+    depth: 3
+    filters: {run_id: "run-s1-eval"}
+    expected_id_contains: "ev_"
+  - query: "VERIFIED MTTR 130.0"
+    depth: 3
+    filters: {run_id: "run-s1-eval"}
+    expected_id_contains: "ev_"
+  - query: "payment-service latency unresponsive"
+    depth: 3
+    filters: {run_id: "run-s2-eval"}
+    expected_id_contains: "ev_"
+  - query: "VERIFIED MTTR 110.0"
+    depth: 3
+    filters: {run_id: "run-s2-eval"}
+    expected_id_contains: "ev_"
+  - query: "workload.reset.namespace"
+    depth: 3
+    filters: {run_id: "run-s3-eval"}
+    expected_id_contains: "ev_"
+  - query: "NEEDS_APPROVAL order-service"
+    depth: 3
+    filters: {run_id: "run-s1-eval"}
+    expected_id_contains: "ev_"
+  - query: "NEEDS_APPROVAL payment-service"
+    depth: 3
+    filters: {run_id: "run-s2-eval"}
+    expected_id_contains: "ev_"
+  - query: "Policy BLOCKED"
+    depth: 3
+    filters: {run_id: "run-s3-eval"}
+    expected_id_contains: "ev_"
+
+messy_queries:
+  - query: "why did order thing break"
+    depth: 1
+    expected_id_contains: "run-s1-eval"
+  - query: "was it safe"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "what did the ai do last time"
+    depth: 2
+    expected_id_contains: "run-s"
+  - query: "show proof"
+    depth: 3
+    expected_id_contains: "ev_"
+  - query: "is paymnt slow"
+    depth: 1
+    expected_id_contains: "run-s2-eval"
+  - query: "ordr servce down"
+    depth: 1
+    expected_id_contains: "run-s1-eval"
+  - query: "did sandbox pass"
+    depth: 2
+    expected_id_contains: "run-s1-eval"
+  - query: "why was it bloked"
+    depth: 2
+    expected_id_contains: "run-s3-eval"
+  - query: "how long to recver"
+    depth: 1
+    expected_id_contains: "run-s"
+  - query: "last fix mttr"
+    depth: 1
+    expected_id_contains: "run-s"

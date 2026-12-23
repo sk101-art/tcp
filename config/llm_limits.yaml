@@ -1,0 +1,34 @@
+# Conservative Copilot provider budgets (50% of published free/starter limits).
+# Can be overridden via config/llm.env (e.g. COPILOT_GEMINI_RPM, COPILOT_GEMINI_RPD).
+#
+# Published / expected reference limits:
+# - Google AI Studio (Gemini Flash-Lite free tier, per model): ~10-15 RPM, ~200-500 RPD, ~250,000 TPM (resets midnight America/Los_Angeles)
+# - Local Ollama (qwen2.5:3b at 127.0.0.1:11434): unlimited, serialized 1 request at a time
+
+providers:
+  gemini:
+    # 50% of 10 RPM / 200 RPD / 250k TPM conservative baseline
+    rpm: 5
+    rpd: 100
+    tpm: 125000
+    max_concurrency: 1
+    reset_timezone: "America/Los_Angeles"
+    default_model: "gemini-3.5-flash-lite"
+
+  gemini_backup:
+    # Separate free-tier quota for COPILOT_GEMINI_BACKUP_MODEL (e.g. gemini-2.5-flash-lite)
+    rpm: 5
+    rpd: 100
+    tpm: 125000
+    max_concurrency: 1
+    reset_timezone: "America/Los_Angeles"
+    default_model: "gemini-2.5-flash-lite"
+
+  ollama:
+    # Local fallback: unlimited (0 = no cap), serialized 1 request at a time
+    rpm: 0
+    rpd: 0
+    tpm: 0
+    max_concurrency: 1
+    reset_timezone: "UTC"
+    default_model: "qwen2.5:3b"

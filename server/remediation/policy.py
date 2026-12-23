@@ -81,8 +81,14 @@ class PolicyDecision:
 
 def _extract_policy_inputs(result: Dict[str, Any]) -> Dict[str, Any]:
     phase3 = result.get("phase_3") or result.get("phase3") or result.get("phase3_decision") or {}
+    if not isinstance(phase3, dict):
+        phase3 = {}
     phase4 = result.get("phase_4") or result.get("phase4") or {}
+    if not isinstance(phase4, dict):
+        phase4 = {}
     final_summary = result.get("final_summary") or {}
+    if not isinstance(final_summary, dict):
+        final_summary = {}
 
     veto = bool(
         result.get("veto")
@@ -184,10 +190,14 @@ def evaluate_policy(
 
     reasons: List[str] = []
     shadow_not_applicable = (
-        inputs["shadow_status"] == "NOT_APPLICABLE"
-        or inputs.get("verification_status") == "NOT_APPLICABLE"
+        inputs["shadow_status"] in ("NOT_APPLICABLE", "NOT_RUN", "UNAVAILABLE")
+        or inputs.get("verification_status") in ("NOT_APPLICABLE", "NOT_RUN", "UNAVAILABLE")
     )
-    shadow_ok = (inputs["shadow_status"] in VERIFIED_SHADOW_STATUSES) and not shadow_not_applicable
+    shadow_failed = (
+        inputs["shadow_status"] in ("FAILED", "ATTESTATION_FAILED", "VERIFICATION_FAILED", "ERROR")
+        or inputs.get("verification_status") in ("FAILED", "ERROR")
+    )
+    shadow_ok = (inputs["shadow_status"] in VERIFIED_SHADOW_STATUSES) and not shadow_not_applicable and not shadow_failed
     is_tier_1 = inputs["tier"] in ("TIER_1", "TIER_1_AUTONOMOUS_EXECUTION")
 
     # Build provenance summary ("AI-proposed: X; fault rollback: Y") and check diagnosis mismatch
@@ -220,7 +230,7 @@ def evaluate_policy(
             reasons.append(f"VETO: {inputs['blocked_command']} ({inputs.get('veto_layer') or 'defensive_shell'})")
         else:
             reasons.append("Safety veto active")
-    elif not shadow_ok and not shadow_not_applicable:
+    elif shadow_failed or (not shadow_ok and not shadow_not_applicable):
         decision = DECISION_BLOCKED
         approval_status = "BLOCKED"
         reasons.append(
@@ -229,7 +239,10 @@ def evaluate_policy(
     elif shadow_not_applicable:
         decision = DECISION_NEEDS_APPROVAL
         approval_status = "PENDING_APPROVAL"
-        reasons.append("Shadow verification NOT_APPLICABLE (fault not reproduced in shadow)")
+        if inputs["shadow_status"] == "NOT_RUN":
+            reasons.append("Shadow verification NOT_RUN; requires operator approval")
+        else:
+            reasons.append("Shadow verification NOT_APPLICABLE (fault not reproduced in shadow)")
     elif diagnosis_mismatch:
         decision = DECISION_NEEDS_APPROVAL
         approval_status = "PENDING_APPROVAL"

@@ -29,6 +29,7 @@ class RemediationAuditStore:
         action_id: Optional[str],
         payload: Dict[str, Any],
         run_id: Optional[str] = None,
+        replayed: bool = False,
     ) -> Dict[str, Any]:
         entry = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -36,6 +37,7 @@ class RemediationAuditStore:
             "run_id": run_id,
             "correlation_id": correlation_id,
             "action_id": action_id,
+            "replayed": bool(replayed),
             "payload": payload,
         }
         with self._lock:
@@ -66,6 +68,28 @@ class RemediationAuditStore:
                     except json.JSONDecodeError:
                         continue
         return entries
+
+    def get_all_recent(self, limit: int = 200) -> List[Dict[str, Any]]:
+        """Return recent audit entries across all correlation files, newest first."""
+        entries: List[Dict[str, Any]] = []
+        if self.audit_dir.is_dir():
+            for path in self.audit_dir.glob("*.jsonl"):
+                try:
+                    with path.open("r", encoding="utf-8") as fh:
+                        for line in fh:
+                            line = line.strip()
+                            if line:
+                                try:
+                                    entries.append(json.loads(line))
+                                except json.JSONDecodeError:
+                                    continue
+                except OSError:
+                    continue
+        if not entries:
+            with self._lock:
+                entries = list(self._entries)
+        entries.sort(key=lambda e: str(e.get("timestamp") or ""), reverse=True)
+        return entries[: max(1, limit)]
 
 
 async def publish_envelope(publisher: Any, subject: str, envelope: Any) -> None:

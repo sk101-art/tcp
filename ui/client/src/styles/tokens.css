@@ -1,0 +1,191 @@
+:root {
+  /* Materials */
+  --porcelain: #F5F6F8;
+  --frost: #E9EDF2;
+  --crystal: #FFFFFF;
+  --linen: #F3F0EA;
+  --graphite: #18212F;
+  --graphite-2: #2A3445;
+  --muted: #5B6472;
+  --faint: #8A93A1;
+  --silver: #C2CDD9;
+  --champagne: #E7D9BD;
+  --line: rgba(24, 33, 47, 0.11);
+
+  /* Accents */
+  --cobalt: #5878D8;
+  --cobalt-ink: #3D5BBF;
+  --cobalt-wash: rgba(88, 120, 216, 0.11);
+  --sea: #4FA59D;
+  --sea-ink: #2F7F78;
+
+  /* Status (calm, not neon) */
+  --ok: #2F7F5F;
+  --ok-wash: #E3F2EA;
+  --warn: #9A6A12;
+  --warn-wash: #FBF1DC;
+  --err: #B4442F;
+  --err-wash: #FBE7E2;
+  --info: var(--cobalt);
+
+  /* Depth: tactile layered physical shadows */
+  --shadow-1: 0 1px 2px rgba(24, 33, 47, 0.08), 0 3px 6px -2px rgba(24, 33, 47, 0.10);
+  --shadow-2: 0 2px 4px rgba(24, 33, 47, 0.07), 0 14px 32px -10px rgba(24, 33, 47, 0.22);
+  --shadow-3: 0 4px 10px rgba(24, 33, 47, 0.10), 0 32px 64px -22px rgba(24, 33, 47, 0.34);
+  --inset-hi: inset 0 1px 0 rgba(255, 255, 255, 0.98), inset 0 -1px 0 rgba(24, 33, 47, 0.05);
+  --inset-well: inset 0 2px 6px rgba(24, 33, 47, 0.15), inset 0 -1px 0 rgba(255, 255, 255, 0.90);
+  --sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.80) 0%, rgba(255, 255, 255, 0) 40%);
+
+  /* Type */
+  --font-display: "Inter Tight", "Inter", -apple-system, "Segoe UI", sans-serif;
+  --font-body: "Inter", -apple-system, "Segoe UI", sans-serif;
+  --font-serif: "Instrument Serif", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+
+  /* Shape & motion */
+  --r-sm: 10px;
+  --r-md: 16px;
+  --r-lg: 24px;
+  --r-pill: 999px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --t-fast: 160ms;
+  --t-mid: 280ms;
+  --t-slow: 520ms;
+}
+
+:root[data-theme="graphite"] {
+  --porcelain: #141923;
+  --frost: #0F141C;
+  --crystal: #1D2533;
+  --linen: #181F2B;
+  --graphite: #EEF2F7;
+  --graphite-2: #D4DCE8;
+  --muted: #9AA5B5;
+  --faint: #6D788A;
+  --silver: #2E394B;
+  --champagne: #4A3E2A;
+  --line: rgba(238, 242, 247, 0.10);
+
+  --cobalt: #7A96EC;
+  --cobalt-ink: #9EB5F7;
+  --cobalt-wash: rgba(122, 150, 236, 0.16);
+  --ok: #55B890;
+  --ok-wash: rgba(85, 184, 144, 0.14);
+  --warn: #D9A441;
+  --warn-wash: rgba(217, 164, 65, 0.14);
+  --err: #E0705A;
+  --err-wash: rgba(224, 112, 90, 0.14);
+
+  --shadow-1: 0 1px 3px rgba(0, 0, 0, 0.32);
+  --shadow-2: 0 3px 6px rgba(0, 0, 0, 0.28), 0 16px 32px -12px rgba(0, 0, 0, 0.60);
+  --shadow-3: 0 6px 14px rgba(0, 0, 0, 0.38), 0 30px 60px -24px rgba(0, 0, 0, 0.75);
+  --inset-hi: inset 0 1px 0 rgba(255, 255, 255, 0.10), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+  --inset-well: inset 0 2px 6px rgba(0, 0, 0, 0.50), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  --sheen: linear-gradient(160deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 40%);
+}
+
+/* Tactile Atelier Surface Primitives */
+.atelier-panel {
+  position: relative;
+  background: var(--crystal);
+  border: 1px solid var(--silver);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2), var(--inset-hi);
+  color: var(--graphite);
+}
+
+.atelier-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--sheen);
+  pointer-events: none;
+}
+
+.atelier-well {
+  background: var(--frost);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--inset-well);
+  color: var(--graphite);
+}
+
+.atelier-linen-grain {
+  position: relative;
+}
+.atelier-linen-grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0.025;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.atelier-card-lift {
+  transition: transform var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out);
+}
+.atelier-card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-3), var(--inset-hi);
+}
+
+.atelier-btn {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  font-family: var(--font-body);
+  font-weight: 500;
+  transition: transform var(--t-fast) var(--ease-out), box-shadow var(--t-fast) var(--ease-out), background var(--t-fast) var(--ease-out);
+}
+.atelier-btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--inset-well);
+}
+
+.atelier-serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+}
+
+.atelier-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.atelier-kpi-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 42px;
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.atelier-skeleton {
+  background: linear-gradient(90deg, var(--frost) 25%, var(--porcelain) 50%, var(--frost) 75%);
+  background-size: 200% 100%;
+  animation: atelier-shimmer 1.6s infinite linear;
+}
+
+@keyframes atelier-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+:root[data-reduce-motion="true"] *,
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+:root[data-present="true"] {
+  font-size: 112%;
+}

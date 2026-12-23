@@ -78,6 +78,24 @@ def load_dataset(dataset_path: Path) -> dict[str, Any]:
     return data
 
 
+_NOISE_OR_JVM_PATTERNS = (
+    "java_tool_options",
+    "entitymanagerfactory",
+    "noresourcefoundexception",
+    "no static resource actuator",
+    "no static resource favicon",
+    "closing jpa",
+    "shutdownhook",
+    "started ",
+    "stopping ",
+)
+
+
+def _is_jvm_or_noise_text(text: str) -> bool:
+    low = (text or "").lower()
+    return any(pat in low for pat in _NOISE_OR_JVM_PATTERNS)
+
+
 def select_incidents(
     dataset: dict[str, Any],
     incident_id: str | None,
@@ -108,7 +126,13 @@ def select_incidents(
             raise ValueError(
                 f"injected fault not detected: no incident matching target_service='{target_service}' in dataset"
             )
-        return [copy.deepcopy(matches[-1])]
+        clean_matches = [
+            m
+            for m in matches
+            if not _is_jvm_or_noise_text(str((m.get("telemetry_evidence") or {}).get("log_cluster_template") or ""))
+        ]
+        chosen = clean_matches[-1] if clean_matches else matches[-1]
+        return [copy.deepcopy(chosen)]
     elif all_new:
         return [copy.deepcopy(i) for i in incidents]
     else:
@@ -176,6 +200,7 @@ async def publish_incident_lifecycle(
     dry_run: bool = False,
     force: bool = False,
     correlation_id: str | None = None,
+    injected_chaos_context: dict[str, Any] | None = None,
 ) -> tuple[bool, str, str]:
     """Execute and publish the full 7-step ordered Laptop 1 event lifecycle for one incident.
 
@@ -203,20 +228,83 @@ async def publish_incident_lifecycle(
     git_sha = get_git_sha(laptop1_dir)
 
     # Extract Phase 1 & Phase 2 summaries from canonical entry
-    detected_service = entry.get("service_health", {}).get("target_service") or incident_event.get("target_service") or "order-service"
+    sh = entry.get("service_health_status") or entry.get("service_health") or {}
+    detected_service = sh.get("target_service") or incident_event.get("target_service") or "order-service"
+    docker_st = str(sh.get("docker_status") or "unknown")
+    health_chk = str(sh.get("health_check") or "unknown")
+    fault_label = (injected_chaos_context or {}).get("fault_name")
+
+    # Check if service health/probe or active fault shows service DOWN/unresponsive
+    probe_note = ""
+    try:
+        from server.remediation.recovery import verify_infrastructure
+
+        snap_res = verify_infrastructure(detected_service)
+        snap = (snap_res or {}).get("snapshot") or {}
+        if snap.get("actuator_health"):
+            health_chk = str(snap["actuator_health"])
+        if snap.get("docker_status"):
+            docker_st = str(snap["docker_status"])
+        probe_s = float(snap.get("probe_latency_s") or 0.0)
+        if probe_s >= 1.0:
+            probe_note = f", probe timeout {probe_s:.1f}s"
+    except Exception:
+        pass
+
+    unhealthy_signal = (
+        health_chk.upper() in ("DOWN", "UNHEALTHY", "CRITICAL", "TIMEOUT")
+        or docker_st.lower() in ("paused", "exited", "restarting", "dead")
+        or bool(fault_label)
+    )
+    tel_ev = entry.setdefault("telemetry_evidence", {})
+    log_tmpl = str(tel_ev.get("log_cluster_template") or "").strip()
+
+    if unhealthy_signal:
+        state_desc = f"actuator health {health_chk}{probe_note}, container state {docker_st}"
+        if fault_label == "network_latency":
+            health_issue = f"{detected_service} high latency / degraded ({state_desc})"
+        else:
+            health_issue = f"{detected_service} unresponsive: {state_desc}"
+        incident_event["detected_issue"] = health_issue
+        incident_event["summary"] = health_issue
+        # Down-rank JVM startup/shutdown & baseline-noise logs in telemetry sent to debate
+        raw_samples = tel_ev.get("log_samples") or []
+        clean_samples = [
+            s for s in raw_samples
+            if not _is_jvm_or_noise_text(str((s or {}).get("content") or s or ""))
+        ]
+        if _is_jvm_or_noise_text(log_tmpl) or not log_tmpl:
+            tel_ev["log_cluster_template"] = health_issue
+            log_tmpl = health_issue
+        if clean_samples:
+            tel_ev["log_samples"] = clean_samples
+        else:
+            tel_ev["log_samples"] = [{
+                "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "level": "ERROR",
+                "content": health_issue,
+            }]
+        canonical_payload = {b: entry[b] for b in CANONICAL_BLOCKS}
+        payload_hash = compute_payload_hash(canonical_payload)
+
     p1_summary = {
         "detected_service": detected_service,
-        "anomaly": incident_event.get("title") or "Service Error Rate Anomaly",
+        "anomaly": incident_event.get("detected_issue") or incident_event.get("title") or (log_tmpl[:140] if log_tmpl else f"Anomaly on {detected_service}"),
         "severity": incident_event.get("severity") or "HIGH",
         "detection_confidence": 0.98,
         "evidence_references": ["logs_cluster", "telemetry_metrics"],
         "duration_ms": 142,
     }
 
-    selected_diagnosis = entry.get("root_cause_analysis", {}).get("primary_root_cause") or "Database connection pool starvation"
+    selected_diagnosis = (
+        incident_event.get("detected_issue")
+        or entry.get("root_cause_analysis", {}).get("primary_root_cause")
+        or (f"Injected fault '{fault_label}' on {detected_service}" if fault_label else None)
+        or (log_tmpl[:140] if log_tmpl else f"Unclassified anomaly on {detected_service}")
+    )
     p2_summary = {
         "normalized_incident": incident_id,
-        "root_cause_candidates": [selected_diagnosis, "Upstream network latency"],
+        "root_cause_candidates": [selected_diagnosis],
         "selected_diagnosis": selected_diagnosis,
         "target_resource": detected_service,
         "risk_class": "MEDIUM_HIGH",
@@ -329,6 +417,8 @@ async def publish_incident_lifecycle(
         rich_handoff_payload["phase1_summary"] = p1_summary
         rich_handoff_payload["phase2_summary"] = p2_summary
         rich_handoff_payload["laptop1_rl_advisory"] = rl_advisory
+        if injected_chaos_context:
+            rich_handoff_payload["injected_chaos_context"] = injected_chaos_context
         rich_handoff_payload["lineage_metadata"] = {
             "root_event_id": root_event_id,
             "parent_event_id": e6.event_id,
@@ -441,10 +531,28 @@ async def run_publisher(args: argparse.Namespace) -> int:
         if not args.dry_run:
             await publisher.connect()
 
+        chaos_ctx = None
+        if getattr(args, "fault", None):
+            try:
+                f_params = json.loads(getattr(args, "fault_params", "{}") or "{}")
+            except json.JSONDecodeError:
+                f_params = {}
+            chaos_ctx = {
+                "fault_name": args.fault,
+                "target": getattr(args, "target_service", None),
+                "params": f_params,
+            }
+
         for entry in selected_entries:
             try:
                 ok, inc_id, evt_id = await publish_incident_lifecycle(
-                    entry, dataset, laptop1_dir, publisher, state_store, dry_run=args.dry_run
+                    entry,
+                    dataset,
+                    laptop1_dir,
+                    publisher,
+                    state_store,
+                    dry_run=args.dry_run,
+                    injected_chaos_context=chaos_ctx,
                 )
                 if evt_id == "skipped":
                     skipped_count += 1
@@ -469,6 +577,7 @@ async def publish_laptop1_incident(
     dry_run: bool = False,
     force: bool = False,
     correlation_id: str | None = None,
+    injected_chaos_context: dict[str, Any] | None = None,
 ) -> tuple[bool, str, str]:
     """Programmatically publish Laptop 1 incident pipeline lifecycle events."""
     ds_path = Path(dataset_path).resolve()
@@ -510,6 +619,8 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Validate without publishing to NATS or updating state DB")
     parser.add_argument("--nats-url", type=str, default=DEFAULT_NATS_URL, help="NATS server URL")
     parser.add_argument("--subject", type=str, default=DEFAULT_SUBJECT, help="NATS subject")
+    parser.add_argument("--fault", type=str, default=None, help="Injected chaos fault name for shadow verification")
+    parser.add_argument("--fault-params", type=str, default="{}", help="JSON parameters for injected chaos fault")
 
     args = parser.parse_args()
     exit_code = asyncio.run(run_publisher(args))

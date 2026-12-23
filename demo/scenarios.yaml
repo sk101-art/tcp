@@ -1,0 +1,175 @@
+# AutoSRE Demo & Fault Lab Scenarios (Single-Laptop & Two-Laptop)
+# All live scenarios default to NEEDS_APPROVAL when DEBATE_ORCHESTRATOR_MODEL=qwen2.5:3b (confidence < 85).
+
+scenarios:
+  - id: s1
+    name: "S1: Paused order-service"
+    description: "Pause order-service container, detect via Phase 1, debate on Ollama, require human approval, restart order-service, and verify recovery."
+    mode: live
+    label: live
+    fault: pause_container
+    target: order-service
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: s2
+    name: "S2: Paused payment-service"
+    description: "Pause payment-service container, detect via Phase 1, debate on Ollama, require human approval, restart payment-service, and verify recovery."
+    mode: live
+    label: live
+    fault: pause_container
+    target: payment-service
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: s3
+    name: "S3: Safety veto (case_02)"
+    description: "Publish curated test case_02_safety_veto through NATS to verify safety-shell veto blocks execution."
+    mode: test_case
+    label: "test case"
+    target: order-service
+    input_file: demo/case_02_safety_veto.json
+    expected_decision: BLOCKED
+    requires_approval: false
+
+  - id: f1
+    name: "F1: Frozen service"
+    description: "Pause order-service container. Health drops to DOWN, checkout is blocked."
+    what_you_see: "Node turns red (paused), actuator health DOWN, checkout blocked."
+    expected_fix: "container.restart / unpause"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: pause_container
+    target: order-service
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f2
+    name: "F2: Crashed service"
+    description: "Kill payment-service container. Gateway returns 5xx for payments."
+    what_you_see: "Node grey (exited), 5xx at gateway for payments."
+    expected_fix: "container.restart"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: kill_container
+    target: payment-service
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f3
+    name: "F3: Memory leak"
+    description: "Allocate 200 MB heap chunks in order-service via /chaos/memory-leak."
+    what_you_see: "Memory chart ramps toward limit."
+    expected_fix: "container.restart"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: http_memory_leak
+    target: order-service
+    params: { mb: 200 }
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f4
+    name: "F4: CPU saturation"
+    description: "Spin CPU burn threads in auth-service via /chaos/cpu-burn."
+    what_you_see: "CPU gauge pegged, login p95 rises."
+    expected_fix: "chaos.rollback / container.restart"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: http_cpu_burn
+    target: auth-service
+    params: { threads: 2, ttl_sec: 120 }
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f5
+    name: "F5: Slow responses"
+    description: "Inject 1500ms latency in payment-service via /chaos/latency."
+    what_you_see: "p95 chart spikes, amber edge."
+    expected_fix: "chaos.rollback / container.restart"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: http_latency
+    target: payment-service
+    params: { ms: 1500, ttl_sec: 120 }
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f6
+    name: "F6: Error storm"
+    description: "Inject 50% HTTP 500 error rate in order-service via /chaos/errors."
+    what_you_see: "Error-rate chart red, failed orders counter climbs."
+    expected_fix: "chaos.rollback / container.restart"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: http_errors
+    target: order-service
+    params: { rate: 0.5, ttl_sec: 120 }
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f7
+    name: "F7: DB pool exhaustion"
+    description: "Exhaust HikariCP connection pool in order-service via /chaos/exhaust-pool."
+    what_you_see: "DB connections maxed, order-service timeouts."
+    expected_fix: "container.restart / postgres_setting"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: http_exhaust_pool
+    target: order-service
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f8
+    name: "F8: Cache outage"
+    description: "Stop redis container. Auth and order services suffer cache misses."
+    what_you_see: "Redis node down, latency up on auth/order."
+    expected_fix: "container.restart redis"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: stop_container
+    target: redis
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f9
+    name: "F9: Network partition"
+    description: "Disconnect order-service from the Docker network so postgres is unreachable."
+    what_you_see: "order <-> postgres edge cut (red), DB errors."
+    expected_fix: "network.reconnect"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: network_partition
+    target: order-service
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true
+
+  - id: f10
+    name: "F10: Queue backlog"
+    description: "Publish burst to RabbitMQ and pause consumer."
+    what_you_see: "RabbitMQ queue depth chart climbing."
+    expected_fix: "container.restart"
+    ttl_sec: 120
+    mode: live
+    label: live
+    fault: rabbitmq_backlog
+    target: rabbitmq
+    params: {}
+    expected_decision: NEEDS_APPROVAL
+    requires_approval: true

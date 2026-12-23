@@ -205,11 +205,30 @@ export async function fetchIncidentsWithImpact(
     );
     if (response.ok) {
       const data = await response.json();
-      return data.incidents || null;
+      if (Array.isArray(data.incidents) && data.incidents.length > 0) {
+        return data.incidents;
+      }
     }
-    return null;
+  } catch {
+    // Business Impact Engine offline; fall back to Laptop 1 Gateway /api/incidents
+  }
+
+  try {
+    const fallback = await fetch(`${API_BASE}/incidents?limit=${limit}&offset=${offset}`);
+    if (!fallback.ok) return null;
+    const body = await fallback.json();
+    const rows = Array.isArray(body.data) ? body.data : Array.isArray(body.incidents) ? body.incidents : [];
+    return rows.map((item: any) => ({
+      incident_id: String(item.id || item.incident_id || ''),
+      service: String(item.targetService || item.service || 'unknown'),
+      severity: String(item.severity || 'MEDIUM'),
+      status: String(item.status || 'DETECTED'),
+      detected_at: String(item.latestTimestamp || item.earliestTimestamp || new Date().toISOString()),
+      summary: String(item.logClusterTemplate || item.summary || ''),
+      occurrence_count: Number(item.occurrenceCount || item.occurrence_count || 1),
+    }));
   } catch (error) {
-    console.error('Error fetching incidents with impact:', error);
+    console.error('Error fetching incidents fallback:', error);
     return null;
   }
 }

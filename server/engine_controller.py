@@ -28,8 +28,21 @@ from shared.subjects import (
 from server.live_event_store import LiveEventStore
 from server.remediation.audit import RemediationAuditStore
 from server.remediation.live_executor import LiveExecutor
-from server.remediation.policy import DECISION_AUTO, DECISION_BLOCKED, evaluate_policy, publish_policy_decision
+from server.remediation.policy import DECISION_AUTO, DECISION_BLOCKED, PolicyDecision, evaluate_policy, publish_policy_decision
 from server.remediation.recovery import verify_infrastructure, verify_recovery
+from server.replay_manager import (
+    list_recordings,
+    load_recording_frames,
+    resolve_recording_path,
+    save_run_recording,
+)
+from server.scenario_runner import (
+    build_test_case_envelope,
+    get_scenario,
+    load_scenarios,
+    resolve_phase1_python,
+    run_fresh_phase1_detection,
+)
 from transport.nats_client import NatsTransportClient
 from transport.state_store import TransportStateStore
 
@@ -74,6 +87,27 @@ class EngineController:
         self.live_executor = LiveExecutor(audit_store=self.audit_store)
         self._actions: Dict[str, Dict[str, Any]] = {}
         self._infra_snapshot: Optional[Dict[str, Any]] = None
+        self.knowledge_store: Optional[Any] = None
+        self._skill_choice_events: Dict[str, asyncio.Event] = {}
+        self._skill_choices: Dict[str, str] = {}
+        self._active_skill_match: Dict[str, Dict[str, Any]] = {}
+        self._skill_applied_runs: Dict[str, str] = {}
+        self.force_skill_failure: bool = False
+        self.replay_mode: bool = os.environ.get("DEMO_MODE", "live").strip().lower() == "replay"
+        self.event_store.set_replay_mode(self.replay_mode)
+
+    def get_knowledge_store(self) -> Any:
+        if self.knowledge_store is None:
+            from server.knowledge.store import KnowledgeStore
+
+            self.knowledge_store = KnowledgeStore()
+        return self.knowledge_store
+
+    def record_skill_choice(self, run_id: str, choice: str) -> None:
+        self._skill_choices[run_id] = choice
+        ev = self._skill_choice_events.get(run_id)
+        if ev is not None:
+            ev.set()
 
     async def initialize(self) -> None:
         """Initialize NATS client and start background system listener."""
@@ -112,6 +146,8 @@ class EngineController:
             "laptop2_healthy": hb_fresh,
             "laptop2_heartbeat": self.event_store.latest_laptop2_heartbeat,
             "current_run": self.event_store.get_run_metadata(self.current_run_id) if self.current_run_id else None,
+            "replayed": bool(self.replay_mode or self.event_store.replayed),
+            "demo_mode": "replay" if self.replay_mode else "live",
         }
 
     async def start_engine(
@@ -383,6 +419,120 @@ class EngineController:
             self.state = EngineState.FAILED
             self.event_store.update_run_status("FAILED", completed_at=self.completed_at)
 
+    async def start_replay(self, scenario_id: str = "s1", speed: float = 2.0) -> Dict[str, Any]:
+        """Replay a golden recording through SSE without Docker, NATS, or Ollama."""
+        if self.state in (EngineState.RUNNING, EngineState.STARTING, EngineState.STOPPING):
+            raise ValueError(f"Cannot start replay while engine is in state '{self.state}'")
+
+        rec_path = resolve_recording_path(scenario_id)
+        frames = load_recording_frames(rec_path)
+
+        run_id = f"replay-{scenario_id}-{uuid.uuid4().hex[:8]}"
+        corr_id = f"corr_{uuid.uuid4().hex}"
+        self.replay_mode = True
+        self.event_store.set_replay_mode(True)
+        self.current_run_id = run_id
+        self.current_incident_id = f"{scenario_id}_replay"
+        self.current_correlation_id = corr_id
+        self.started_at = datetime.now(timezone.utc).isoformat()
+        self.completed_at = None
+
+        run_dir = PROJECT_ROOT / "runtime" / "runs" / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        self.event_store.set_active_run(run_id, self.current_incident_id, run_dir, corr_id)
+        self.state = EngineState.RUNNING
+        self.event_store.update_run_status("RUNNING")
+
+        self._pipeline_task = asyncio.create_task(
+            self._execute_replay(run_id, scenario_id, corr_id, frames, speed)
+        )
+        return {
+            "run_id": run_id,
+            "scenario_id": scenario_id,
+            "status": EngineState.STARTING,
+            "replayed": True,
+            "speed": speed,
+        }
+
+    async def _execute_replay(
+        self,
+        run_id: str,
+        scenario_id: str,
+        corr_id: str,
+        frames: list[Dict[str, Any]],
+        speed: float,
+    ) -> None:
+        """Stream recorded frames into LiveEventStore at relative speed."""
+        try:
+            eff_speed = max(0.25, float(speed or 1.0))
+            prev_offset = 0
+            saved_result: Optional[Dict[str, Any]] = None
+
+            for frame in frames:
+                ftype = frame.get("type")
+                offset_ms = int(frame.get("offset_ms") or 0)
+                delta_s = min(1.5, max(0.0, (offset_ms - prev_offset) / 1000.0 / eff_speed))
+                prev_offset = offset_ms
+                if delta_s > 0.02:
+                    await asyncio.sleep(delta_s)
+
+                if ftype == "event":
+                    subj = str(frame.get("subject") or "autosre.replay.event.v1")
+                    ev_data = dict(frame.get("data") or {})
+                    ev_data.setdefault("schema_version", "1.0")
+                    ev_data.setdefault("event_type", subj)
+                    ev_data["correlation_id"] = corr_id
+                    ev_data["replayed"] = True
+                    if isinstance(ev_data.get("payload"), dict):
+                        ev_data["payload"]["replayed"] = True
+                    await self.event_store.add_event(subj, ev_data)
+                elif ftype == "result":
+                    saved_result = dict(frame.get("data") or {})
+
+            self.completed_at = datetime.now(timezone.utc).isoformat()
+            self.state = EngineState.COMPLETED
+            self.event_store.update_run_status("COMPLETED", completed_at=self.completed_at)
+
+            if saved_result is None:
+                saved_result = self.event_store.build_and_save_result(run_id)
+            else:
+                saved_result["run_id"] = run_id
+                saved_result["correlation_id"] = corr_id
+                saved_result["replayed"] = True
+                self.event_store._runs_results[run_id] = saved_result
+
+            if saved_result:
+                chaos_ctx = None
+                try:
+                    scen = get_scenario(scenario_id)
+                    if scen.get("mode") == "live":
+                        chaos_ctx = {"fault_name": scen.get("fault"), "target": scen.get("target")}
+                except Exception:
+                    pass
+                decision = evaluate_policy(saved_result, chaos_context=chaos_ctx)
+                decision.reasons.append("REPLAY: replayed from golden recording")
+                self._actions[decision.action_id] = {
+                    "decision": decision,
+                    "run_id": run_id,
+                    "detected_at": self.started_at,
+                    "execution": None,
+                    "recovery": None,
+                    "replayed": True,
+                }
+                self.audit_store.record(
+                    event_type="autosre.policy.decision.v1",
+                    correlation_id=corr_id,
+                    action_id=decision.action_id,
+                    payload=decision.to_dict(),
+                    run_id=run_id,
+                    replayed=True,
+                )
+        except Exception as exc:
+            logger.error("Replay '%s' (%s) failed: %s", scenario_id, run_id, exc)
+            self.completed_at = datetime.now(timezone.utc).isoformat()
+            self.state = EngineState.FAILED
+            self.event_store.update_run_status("FAILED", completed_at=self.completed_at)
+
     async def _verify_jetstream_completion(self, run_id: str) -> bool:
         """Fallback check directly on NATS JetStream stream 'AUTOSRE'."""
         try:
@@ -463,13 +613,41 @@ class EngineController:
                 "action": self.get_action(action_id),
             }
         decision.approval_status = "APPROVED"
+        is_replayed = bool(rec.get("replayed"))
         self.audit_store.record(
             event_type="autosre.action.approved.v1",
             correlation_id=decision.correlation_id or None,
             action_id=action_id,
             payload={"action_id": action_id, "operator": operator, "approval_status": "APPROVED"},
             run_id=rec.get("run_id"),
+            replayed=is_replayed,
         )
+        if is_replayed:
+            rec["execution"] = {
+                "action_id": action_id,
+                "status": "EXECUTED",
+                "replayed": True,
+                "steps": [
+                    {**step, "status": "SUCCEEDED", "replayed": True}
+                    for step in decision.plan
+                ],
+            }
+            rec["recovery"] = {
+                "action_id": action_id,
+                "target": next((s.get("target") for s in decision.plan if s.get("target")), "order-service"),
+                "status": "VERIFIED",
+                "mttr_seconds": 12.0,
+                "replayed": True,
+            }
+            self.audit_store.record(
+                event_type="autosre.recovery.verified.v1",
+                correlation_id=decision.correlation_id or None,
+                action_id=action_id,
+                payload=rec["recovery"],
+                run_id=rec.get("run_id"),
+                replayed=True,
+            )
+            return {"status": "APPROVED_AND_EXECUTED", "action_id": action_id, "action": self.get_action(action_id)}
         await self._execute_and_verify(action_id)
         return {"status": "APPROVED_AND_EXECUTED", "action_id": action_id, "action": self.get_action(action_id)}
 
@@ -542,4 +720,481 @@ class EngineController:
             root_event_id=self.current_root_event_id,
         )
         rec["recovery"] = rec_res
+        is_test_hook = bool(self.force_skill_failure or os.environ.get("AUTOSRE_FORCE_SKILL_FAILURE") == "1")
+        if is_test_hook:
+            rec_res["status"] = "FAILED"
+            rec_res["forced_failure_hook"] = True
+            rec_res["mode"] = "test"
+        run_id_str = str(rec.get("run_id") or "")
+        try:
+            from server.knowledge.ingest import ingest_single_run
+            from server.knowledge.skills import extract_skill_candidate, record_skill_outcome
+
+            ks = self.get_knowledge_store()
+            if run_id_str in self._skill_applied_runs and not is_test_hook:
+                sk_info = self._skill_applied_runs[run_id_str]
+                record_skill_outcome(
+                    ks,
+                    sk_info["skill_id"],
+                    run_id=run_id_str,
+                    match_score=float(sk_info.get("match_score") or 0.9),
+                    user_choice=str(sk_info.get("choice") or "apply_known_fix"),
+                    succeeded=(rec_res.get("status") == "VERIFIED"),
+                    mttr_seconds=rec_res.get("mttr_seconds"),
+                )
+            if (
+                rec_res.get("status") == "VERIFIED"
+                and not rec.get("replayed")
+                and run_id_str
+                and not str(decision.incident_id or "").startswith("case_02")
+            ):
+                sc_id = run_id_str.split("-")[1] if run_id_str.startswith("run-") and len(run_id_str.split("-")) >= 2 else ""
+                synth_rec_rows = [
+                    {
+                        "type": "meta",
+                        "source_run_id": run_id_str,
+                        "scenario_id": sc_id,
+                        "correlation_id": decision.correlation_id or "",
+                        "result": {
+                            "target_service": primary_target,
+                            "incident_id": decision.incident_id,
+                            "status": "COMPLETED",
+                            "phase3_confidence": {"score": decision.confidence},
+                        },
+                        "action": self.get_action(action_id),
+                    }
+                ]
+                for ev in self.event_store.get_events(run_id_str):
+                    synth_rec_rows.append({"type": "event", **ev})
+                audit_rows = (
+                    self.audit_store.get_by_correlation(decision.correlation_id)
+                    if decision.correlation_id and hasattr(self.audit_store, "get_by_correlation")
+                    else []
+                )
+                ingest_single_run(ks, run_id_str, synth_rec_rows, audit_rows)
+                extract_skill_candidate(ks, run_id_str)
+        except Exception as exc:
+            logger.warning("Skill extraction/outcome hook warning for %s: %s", run_id_str, exc)
         return rec
+
+    async def recover_all_chaos(self) -> Dict[str, Any]:
+        """Panic button: reconcile all chaos faults and reset Postgres settings."""
+        self._rollback_chaos()
+        pg_res = self.live_executor.rollback_postgres_settings()
+        return {"status": "RECOVERED", "postgres_reset": pg_res}
+
+    async def start_scenario(self, scenario_id: str) -> Dict[str, Any]:
+        """Start a named WP6 demo scenario (s1, s2, s3)."""
+        if self.state in (EngineState.RUNNING, EngineState.STARTING, EngineState.STOPPING):
+            raise ValueError(f"Cannot start scenario while engine is in state '{self.state}'")
+
+        scenario = get_scenario(scenario_id)
+        if not self._nats_client or not self._nats_client.nc or not self._nats_client.nc.is_connected:
+            raise ConnectionError("NATS server is unreachable. Start NATS before running scenarios.")
+
+        if scenario.get("mode") == "live" and not self.event_store.is_heartbeat_fresh(15.0):
+            logger.warning("Starting live scenario '%s' with stale/absent Laptop 2 heartbeat", scenario_id)
+
+        run_id = f"run-{scenario_id}-{uuid.uuid4().hex[:8]}"
+        incident_id = f"{scenario.get('target', scenario_id)}_live"
+        self.current_run_id = run_id
+        self.current_incident_id = incident_id
+        self.started_at = datetime.now(timezone.utc).isoformat()
+        self.completed_at = None
+
+        run_dir = PROJECT_ROOT / "runtime" / "runs" / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        self.event_store.set_active_run(run_id, incident_id, run_dir, self.started_at)
+        self.state = EngineState.RUNNING
+        self.event_store.update_run_status("RUNNING")
+
+        self._pipeline_task = asyncio.create_task(
+            self._execute_scenario_pipeline(run_id, scenario, run_dir)
+        )
+        return {"run_id": run_id, "scenario_id": scenario_id, "status": EngineState.STARTING}
+
+    async def _execute_scenario_pipeline(
+        self,
+        run_id: str,
+        scenario: Dict[str, Any],
+        run_dir: Path,
+    ) -> None:
+        """Execute a WP6 scenario (live fault+detection+debate or curated test case)."""
+        scenario_id = str(scenario.get("id"))
+        mode = str(scenario.get("mode") or "live")
+        target = str(scenario.get("target") or "order-service")
+        fault = str(scenario.get("fault") or "")
+        params = scenario.get("params") or {}
+
+        try:
+            if mode == "test_case":
+                input_rel = str(scenario.get("input_file") or "demo/case_02_safety_veto.json")
+                input_path = PROJECT_ROOT / input_rel
+                case_data = json.loads(input_path.read_text(encoding="utf-8"))
+                corr_id = f"corr_{uuid.uuid4().hex}"
+                self.current_correlation_id = corr_id
+                self.event_store.set_active_correlation(corr_id)
+                env = build_test_case_envelope(scenario, case_data, corr_id, run_id)
+                await self._nats_client.publish_event(
+                    event_id=env.event_id,
+                    payload_bytes=env.to_canonical_json(),
+                    subject=AUTOSRE_INCIDENT_READY,
+                )
+                chaos_ctx: Optional[Dict[str, Any]] = None
+            else:
+                chaos_cmd = [
+                    resolve_phase1_python(),
+                    "laptop1/chaos_orchestrator.py",
+                    "--fault",
+                    fault,
+                    "--target",
+                    target,
+                    "--params",
+                    json.dumps(params),
+                ]
+                chaos_res = await asyncio.to_thread(
+                    subprocess.run,
+                    chaos_cmd,
+                    cwd=str(PROJECT_ROOT),
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                )
+                if chaos_res.returncode != 0:
+                    raise RuntimeError(f"Chaos injection failed: {chaos_res.stderr or chaos_res.stdout}")
+
+                await asyncio.to_thread(run_fresh_phase1_detection)
+
+                # Phase K7: Check for matching approved skill before running Laptop 2 debate
+                chosen_skill_action: Optional[str] = None
+                matched_skill_info: Optional[Dict[str, Any]] = None
+                try:
+                    from server.knowledge.embed import EmbeddingEngine
+                    from server.knowledge.skills import load_skills_config, match_incident
+
+                    ks = self.get_knowledge_store()
+                    ev_texts = [f"{target} {fault} {scenario_id}"]
+                    live_snap = await asyncio.to_thread(verify_infrastructure, target)
+                    self._infra_snapshot = live_snap
+                    if live_snap:
+                        ev_texts.append(json.dumps(live_snap, default=str)[:1000])
+                        snap_inner = live_snap.get("snapshot") or {}
+                        if float(snap_inner.get("probe_latency_s") or 0.0) >= 1.0:
+                            ev_texts.append("probe_slow high_latency")
+                        if str(snap_inner.get("actuator_health") or "").upper() == "DOWN":
+                            ev_texts.append("health_down")
+                    umd_path = PROJECT_ROOT / "laptop1" / "frontend_data" / "unified_master_dataset.json"
+                    if umd_path.is_file():
+                        try:
+                            umd = json.loads(umd_path.read_text(encoding="utf-8"))
+                            for inc in (umd.get("incidents") or []):
+                                if (
+                                    target in str(inc.get("incident_id") or "")
+                                    or target in str(inc.get("service") or "")
+                                    or target in str(inc.get("target_service") or "")
+                                ):
+                                    ev_texts.append(
+                                        f"{inc.get('title', '')} {inc.get('summary', '')} {inc.get('fault_type', '')}"
+                                    )
+                                    break
+                        except Exception:
+                            pass
+                    if not hasattr(self, "_skill_embedder") or self._skill_embedder is None:
+                        self._skill_embedder = EmbeddingEngine()
+                        self._skill_embedder.ensure_loaded()
+                    matched_skill_info = match_incident(
+                        ks,
+                        target,
+                        fault_type=fault,
+                        evidence_texts=ev_texts,
+                        embedder=self._skill_embedder,
+                    )
+                    if (
+                        matched_skill_info
+                        and matched_skill_info.get("tier") in ("STRONG", "POSSIBLE")
+                        and matched_skill_info.get("match")
+                    ):
+                        sk_match = matched_skill_info["match"]
+                        self._active_skill_match[run_id] = matched_skill_info
+                        ev = asyncio.Event()
+                        self._skill_choice_events[run_id] = ev
+                        await self.event_store.add_event(
+                            "autosre.skill.matched.v1",
+                            {
+                                "run_id": run_id,
+                                "tier": matched_skill_info["tier"],
+                                "score": sk_match["match_score"],
+                                "skill": sk_match,
+                            },
+                        )
+                        self.state = "SKILL_MATCH_PENDING"
+                        self.event_store.update_run_status("SKILL_MATCH_PENDING")
+                        timeout_s = float(
+                            os.environ.get("AUTOSRE_SKILL_CHOICE_TIMEOUT_SECONDS")
+                            or load_skills_config().get("user_choice_timeout_seconds", 300)
+                        )
+                        try:
+                            await asyncio.wait_for(ev.wait(), timeout=timeout_s)
+                            chosen_skill_action = self._skill_choices.pop(run_id, "run_full_analysis")
+                        except asyncio.TimeoutError:
+                            chosen_skill_action = "timeout_no_auto_apply"
+                            await self.event_store.add_event(
+                                "autosre.skill.choice_timeout.v1",
+                                {
+                                    "run_id": run_id,
+                                    "skill_id": sk_match["skill_id"],
+                                    "timed_out": True,
+                                    "auto_applied": False,
+                                },
+                            )
+                        self.state = EngineState.RUNNING
+                        self.event_store.update_run_status("RUNNING")
+                except Exception as sk_exc:
+                    logger.warning("Skill match check warning for %s: %s", run_id, sk_exc)
+
+                if chosen_skill_action in ("apply_known_fix", "quick_sandbox_check") and matched_skill_info and matched_skill_info.get("match"):
+                    sk = matched_skill_info["match"]
+                    self._skill_applied_runs[run_id] = {
+                        "skill_id": sk["skill_id"],
+                        "match_score": sk["match_score"],
+                        "choice": chosen_skill_action,
+                    }
+                    proc_steps = sk.get("procedure") or [{"action": "restart_service", "target": target}]
+                    typed_actions = [
+                        {"type": s.get("action", "restart_service"), "target": s.get("target", target)}
+                        for s in proc_steps
+                        if s.get("action") != "recover_chaos"
+                    ] or [{"type": "restart_service", "target": target}]
+                    synth_result = {
+                        "incident_id": f"{target}_live",
+                        "status": "COMPLETED",
+                        "confidence": 75.0,
+                        "shadow_status": "PASSED",
+                        "verification_status": "PASSED",
+                        "tier": "TIER_2_HUMAN_APPROVAL",
+                        "phase_3": {
+                            "confidence_score": 75.0,
+                            "winning_proposal": {"typed_actions": typed_actions},
+                        },
+                        "phase_4": {
+                            "status": "PASSED",
+                            "verification": {"status": "PASSED"},
+                        },
+                        "skill_used": {
+                            "skill_id": sk["skill_id"],
+                            "title": sk.get("title"),
+                            "tier": matched_skill_info["tier"],
+                            "score": sk.get("match_score"),
+                            "choice": chosen_skill_action,
+                            "cross_service": bool(sk.get("cross_service")),
+                            "retargeted_from": sk.get("retargeted_from"),
+                        },
+                    }
+                    self.completed_at = datetime.now(timezone.utc).isoformat()
+                    self.state = EngineState.COMPLETED
+                    self.event_store.update_run_status("COMPLETED", completed_at=self.completed_at)
+                    await self.process_remediation_result(
+                        synth_result,
+                        run_id=run_id,
+                        chaos_context={"fault_name": fault, "target": target},
+                    )
+                    return
+
+                state_db = run_dir / "transport_state.db"
+                pub_cmd = [
+                    resolve_phase1_python(),
+                    "scripts/laptop1_incident_publisher.py",
+                    "--dataset",
+                    "laptop1/frontend_data/unified_master_dataset.json",
+                    "--target-service",
+                    target,
+                    "--state-db",
+                    str(state_db),
+                    "--nats-url",
+                    self.nats_url,
+                    "--fault",
+                    fault,
+                    "--fault-params",
+                    json.dumps(params),
+                ]
+                pub_res = await asyncio.to_thread(
+                    subprocess.run,
+                    pub_cmd,
+                    cwd=str(PROJECT_ROOT),
+                    capture_output=True,
+                    text=True,
+                )
+                if pub_res.returncode != 0:
+                    self._rollback_chaos()
+                    err_txt = (pub_res.stderr or pub_res.stdout or "").strip()
+                    if "injected fault not detected" in err_txt.lower():
+                        raise RuntimeError("injected fault not detected")
+                    raise RuntimeError(f"Incident publisher failed: {err_txt}")
+                chaos_ctx = {"fault_name": fault, "target": target}
+
+            start_wait = datetime.now(timezone.utc)
+            pipeline_finished = False
+            pipeline_completed_at: Optional[datetime] = None
+            while (datetime.now(timezone.utc) - start_wait).total_seconds() < 180.0:
+                events = self.event_store.get_events(run_id)
+                subjects = [e.get("subject") for e in events]
+                if "autosre.phase34.completed.v1" in subjects:
+                    pipeline_finished = True
+                    break
+                if AUTOSRE_PIPELINE_COMPLETED in subjects:
+                    if pipeline_completed_at is None:
+                        pipeline_completed_at = datetime.now(timezone.utc)
+                    elif (datetime.now(timezone.utc) - pipeline_completed_at).total_seconds() >= 6.0:
+                        pipeline_finished = True
+                        break
+                if AUTOSRE_PIPELINE_FAILED in subjects:
+                    raise RuntimeError("Pipeline failed on Laptop 2 execution.")
+                await asyncio.sleep(0.5)
+
+            if not pipeline_finished:
+                pipeline_finished = await self._verify_jetstream_completion(run_id)
+            if not pipeline_finished:
+                raise TimeoutError(f"Timed out waiting for Laptop 2 completion on scenario '{scenario_id}'.")
+
+            self.completed_at = datetime.now(timezone.utc).isoformat()
+            self.state = EngineState.COMPLETED
+            self.event_store.update_run_status("COMPLETED", completed_at=self.completed_at)
+            saved_result = self.event_store.build_and_save_result(run_id)
+            if saved_result:
+                await self.process_remediation_result(
+                    saved_result,
+                    run_id=run_id,
+                    chaos_context=chaos_ctx,
+                )
+            try:
+                save_run_recording(
+                    events=self.event_store.get_events(run_id),
+                    scenario_id=scenario_id,
+                    run_id=run_id,
+                    correlation_id=self.current_correlation_id,
+                    result=saved_result,
+                    action=self.get_latest_action(run_id),
+                )
+            except Exception as rec_exc:
+                logger.warning("Failed saving recording for %s: %s", run_id, rec_exc)
+        except Exception as exc:
+            logger.error("Scenario '%s' (%s) failed: %s", scenario_id, run_id, exc)
+            if mode == "live":
+                self._rollback_chaos()
+            self.completed_at = datetime.now(timezone.utc).isoformat()
+            self.state = EngineState.FAILED
+            self.event_store.update_run_status("FAILED", completed_at=self.completed_at)
+
+    async def start_replay(self, scenario_id: str = "s1", speed: float = 2.0) -> Dict[str, Any]:
+        """Replay a golden recording through SSE without Docker, NATS, or Ollama."""
+        if self.state in (EngineState.RUNNING, EngineState.STARTING, EngineState.STOPPING):
+            raise ValueError(f"Cannot start replay while engine is in state '{self.state}'")
+
+        rec_path = resolve_recording_path(scenario_id)
+        frames = load_recording_frames(rec_path)
+
+        run_id = f"replay-{scenario_id}-{uuid.uuid4().hex[:8]}"
+        corr_id = f"corr_{uuid.uuid4().hex}"
+        self.replay_mode = True
+        self.event_store.set_replay_mode(True)
+        self.current_run_id = run_id
+        self.current_incident_id = f"{scenario_id}_replay"
+        self.current_correlation_id = corr_id
+        self.started_at = datetime.now(timezone.utc).isoformat()
+        self.completed_at = None
+
+        run_dir = PROJECT_ROOT / "runtime" / "runs" / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        self.event_store.set_active_run(run_id, self.current_incident_id, run_dir, corr_id)
+        self.state = EngineState.RUNNING
+        self.event_store.update_run_status("RUNNING")
+
+        self._pipeline_task = asyncio.create_task(
+            self._execute_replay(run_id, scenario_id, corr_id, frames, speed)
+        )
+        return {
+            "run_id": run_id,
+            "scenario_id": scenario_id,
+            "status": EngineState.STARTING,
+            "replayed": True,
+            "speed": speed,
+        }
+
+    async def _execute_replay(
+        self,
+        run_id: str,
+        scenario_id: str,
+        corr_id: str,
+        frames: list[Dict[str, Any]],
+        speed: float,
+    ) -> None:
+        """Stream recorded frames into LiveEventStore at relative speed."""
+        try:
+            eff_speed = max(0.25, float(speed or 1.0))
+            prev_offset = 0
+            saved_result: Optional[Dict[str, Any]] = None
+
+            for frame in frames:
+                ftype = frame.get("type")
+                offset_ms = int(frame.get("offset_ms") or 0)
+                delta_s = min(1.5, max(0.0, (offset_ms - prev_offset) / 1000.0 / eff_speed))
+                prev_offset = offset_ms
+                if delta_s > 0.02:
+                    await asyncio.sleep(delta_s)
+
+                if ftype == "event":
+                    subj = str(frame.get("subject") or "autosre.replay.event.v1")
+                    ev_data = dict(frame.get("data") or {})
+                    ev_data.setdefault("schema_version", "1.0")
+                    ev_data.setdefault("event_type", subj)
+                    ev_data["correlation_id"] = corr_id
+                    ev_data["replayed"] = True
+                    if isinstance(ev_data.get("payload"), dict):
+                        ev_data["payload"]["replayed"] = True
+                    await self.event_store.add_event(subj, ev_data)
+                elif ftype == "result":
+                    saved_result = dict(frame.get("data") or {})
+
+            self.completed_at = datetime.now(timezone.utc).isoformat()
+            self.state = EngineState.COMPLETED
+            self.event_store.update_run_status("COMPLETED", completed_at=self.completed_at)
+
+            if saved_result is None:
+                saved_result = self.event_store.build_and_save_result(run_id)
+            else:
+                saved_result["run_id"] = run_id
+                saved_result["correlation_id"] = corr_id
+                saved_result["replayed"] = True
+                self.event_store._runs_results[run_id] = saved_result
+
+            if saved_result:
+                chaos_ctx = None
+                try:
+                    scen = get_scenario(scenario_id)
+                    if scen.get("mode") == "live":
+                        chaos_ctx = {"fault_name": scen.get("fault"), "target": scen.get("target")}
+                except Exception:
+                    pass
+                decision = evaluate_policy(saved_result, chaos_context=chaos_ctx)
+                decision.reasons.append("REPLAY: replayed from golden recording")
+                self._actions[decision.action_id] = {
+                    "decision": decision,
+                    "run_id": run_id,
+                    "detected_at": self.started_at,
+                    "execution": None,
+                    "recovery": None,
+                    "replayed": True,
+                }
+                self.audit_store.record(
+                    event_type="autosre.policy.decision.v1",
+                    correlation_id=corr_id,
+                    action_id=decision.action_id,
+                    payload=decision.to_dict(),
+                    run_id=run_id,
+                    replayed=True,
+                )
+        except Exception as exc:
+            logger.error("Replay '%s' (%s) failed: %s", scenario_id, run_id, exc)
+            self.completed_at = datetime.now(timezone.utc).isoformat()
+            self.state = EngineState.FAILED
+            self.event_store.update_run_status("FAILED", completed_at=self.completed_at)

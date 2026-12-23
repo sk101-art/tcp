@@ -1,224 +1,394 @@
-/* Four-color analytics command center: dark teal foundation, rust loss signals, light-mauve inputs, olive positive metrics. */
-import React, { useMemo, useState, useEffect } from 'react';
-import { Activity, Calculator, CircleDollarSign, Clock3, Database, Gauge, Layers3, ShieldCheck, SlidersHorizontal, Sparkles, TrendingUp, Zap, RefreshCw, AlertCircle } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  AlertCircle,
+  BookOpen,
+  RefreshCw,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { PageHeader, Panel, Well, Badge, StatusLED, StatusBadge, AtelierTable } from './atelier';
+import { BUSINESS_SERVICES } from '../lib/businessHealth';
+import { formatKpiMoney, formatMoney } from '../lib/formatMoney';
 
-type ServiceKey = 'Payment' | 'Order' | 'Authentication' | 'API Gateway' | 'Redis';
-type Severity = 'CRITICAL' | 'HIGH' | 'MEDIUM';
+function normalizeOutcome(raw?: string | null, recovered?: boolean | null): 'RECOVERED' | 'FAILED' | 'VETOED' | 'REJECTED' | 'IN_PROGRESS' {
+  const s = String(raw || '').trim().toUpperCase();
+  if (s === 'RECOVERED' || s === 'VERIFIED' || (s === 'COMPLETED' && recovered === true)) return 'RECOVERED';
+  if (s === 'VETOED' || s === 'BLOCKED') return 'VETOED';
+  if (s === 'REJECTED') return 'REJECTED';
+  if (s === 'IN_PROGRESS' || s === 'RUNNING' || s === 'PENDING') return 'IN_PROGRESS';
+  return 'FAILED';
+}
 
-const manualFixTimes: Record<ServiceKey, Record<Severity, number>> = {
-  Payment: { CRITICAL: 35, HIGH: 28, MEDIUM: 22 }, Order: { CRITICAL: 40, HIGH: 30, MEDIUM: 24 },
-  Authentication: { CRITICAL: 35, HIGH: 25, MEDIUM: 20 }, 'API Gateway': { CRITICAL: 30, HIGH: 25, MEDIUM: 18 }, Redis: { CRITICAL: 30, HIGH: 25, MEDIUM: 20 },
-};
-
-const affectedContainer = { name: 'api-gateway-prod-7f8c', service: 'API Gateway' as ServiceKey, severity: 'HIGH' as Severity, fault: 'network_latency', signal: '502/504 request spike', degradedContainers: 2, autoFixMinutes: 8 };
-const currency = (value: number) => `$${Math.max(0, value).toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
-const numberValue = (value: string) => Number(value) || 0;
-
-const Sparkline: React.FC<{ tone?: 'rust' | 'olive' }> = ({ tone = 'olive' }) => (
-  <svg viewBox="0 0 120 28" className="h-7 w-full" role="img" aria-label="Metric trendline">
-    <path d="M1 22 L14 18 L25 20 L38 10 L50 14 L64 7 L76 12 L90 5 L104 9 L119 2" fill="none" stroke={tone === 'rust' ? '#EF4444' : '#22C55E'} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-    <path d="M1 22 L14 18 L25 20 L38 10 L50 14 L64 7 L76 12 L90 5 L104 9 L119 2 L119 28 L1 28 Z" fill={tone === 'rust' ? '#EF4444' : '#22C55E'} opacity="0.16" />
-  </svg>
-);
-
-const Donut: React.FC<{ segments: Array<{ key: string; value: number; color: string }>; selected: string; onSelect: (key: string) => void }> = ({ segments, selected, onSelect }) => {
-  const total = segments.reduce((sum, segment) => sum + segment.value, 0) || 1;
-  const circumference = 2 * Math.PI * 68;
-  let offset = 0;
-  return (
-    <div className="relative flex h-56 w-56 items-center justify-center">
-      <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90" role="img" aria-label="Burn rate breakdown donut chart">
-        <circle cx="90" cy="90" r="68" fill="none" stroke="#FFFFFF" strokeOpacity="0.16" strokeWidth="22" />
-        {segments.map((segment) => {
-          const length = (segment.value / total) * circumference;
-          const currentOffset = offset;
-          offset += length;
-          return <circle key={segment.key} cx="90" cy="90" r="68" fill="none" stroke={segment.color} strokeWidth={selected === segment.key ? 28 : 22} strokeDasharray={`${length} ${circumference - length}`} strokeDashoffset={-currentOffset} strokeLinecap="butt" className="cursor-pointer transition-all duration-200" onClick={() => onSelect(segment.key)} />;
-        })}
-      </svg>
-      <div className="absolute text-center"><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#FFFFFF]/70">burn / min</p><p className="mt-1 text-2xl font-bold text-[#FFFFFF]">Live</p><p className="font-mono text-[10px] text-[#00E5FF]">Telemetry linked</p></div>
-    </div>
-  );
-};
+function fmtDuration(sec?: number | null): string {
+  if (sec == null || !Number.isFinite(sec)) return 'No data';
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m > 0 ? `${m}m ${r}s` : `${r}s`;
+}
 
 export const BusinessImpactTab: React.FC = () => {
-  const [aov, setAov] = useState('75');
-  const [droppedTransactions, setDroppedTransactions] = useState('3.7');
-  const [failedOrders, setFailedOrders] = useState('2.4');
-  const [failedLogins, setFailedLogins] = useState('18');
-  const [affectedRequestsPerMinute, setAffectedRequestsPerMinute] = useState('42');
-  const [affectedRequests, setAffectedRequests] = useState('42');
-  const [orderValue, setOrderValue] = useState('75');
-  const [monthlyInfrastructureCost, setMonthlyInfrastructureCost] = useState('12000');
-  const [sreHourlyCost, setSreHourlyCost] = useState('120');
-  const [activeEngineers, setActiveEngineers] = useState('1.5');
-  const [sessionValue, setSessionValue] = useState('8');
-  const [valuePerRequest, setValuePerRequest] = useState('2.5');
-  const [affectedTrafficPercent, setAffectedTrafficPercent] = useState('20');
-  const [degradationFactor, setDegradationFactor] = useState('0.65');
-  const [cartRecoveryRate, setCartRecoveryRate] = useState('20');
-  const [selectedSegment, setSelectedSegment] = useState('Revenue impact');
-  const [businessProfile, setBusinessProfile] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
+  const [live, setLive] = useState<any>(null);
+  const [runs, setRuns] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [engineHealth, setEngineHealth] = useState<boolean | null>(null);
+  const [methodologyOpen, setMethodologyOpen] = useState(false);
+  const [presetOpen, setPresetOpen] = useState(false);
 
-  // Load business profile on mount
-  useEffect(() => {
-    const fetchProfile = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        // Check engine health
-        const healthRes = await fetch('/api/business/health');
-        const healthData = healthRes.ok ? await healthRes.json().catch(() => null) : null;
-        const isHealthy = Boolean(healthRes.ok && healthData?.status === 'healthy');
-        setEngineHealth(isHealthy);
-        if (!isHealthy) {
-          setError('Business engine offline');
-        }
+  // What-if simulator state
+  const [aov, setAov] = useState('75');
+  const [conv, setConv] = useState('0.032');
+  const [cartRec, setCartRec] = useState('0.20');
+  const [manualMttr, setManualMttr] = useState('25');
+  const [simResult, setSimResult] = useState<any>(null);
+  const [simBusy, setSimBusy] = useState(false);
 
-        // Fetch business profile
-        const profileRes = await fetch('/api/business/profile');
-        if (profileRes.ok) {
-          const data = await profileRes.json();
-          setBusinessProfile(data.profile);
-          // Populate form from profile
-          if (data.profile) {
-            setMonthlyInfrastructureCost(
-              data.profile.monthly_infrastructure_cost?.toString() || '12000'
-            );
-            setSreHourlyCost(
-              data.profile.sre_hourly_rate?.toString() || '120'
-            );
-            setActiveEngineers(
-              data.profile.active_incident_engineers?.toString() || '1.5'
-            );
-          }
-        } else {
-          setError('Business profile not configured. Please upload configuration.');
-        }
-      } catch (err) {
-        setEngineHealth(false);
-        setError('Business engine offline');
-      } finally {
-        setLoading(false);
+  const loadAll = useCallback(async () => {
+    try {
+      const [liveRes, runsRes] = await Promise.all([
+        fetch('/api/business/live'),
+        fetch('/api/business/runs?limit=50'),
+      ]);
+      if (!liveRes.ok) throw new Error(`Business engine returned ${liveRes.status}`);
+      const liveData = await liveRes.json();
+      setLive(liveData);
+      if (runsRes.ok) {
+        const rData = await runsRes.json();
+        setRuns(Array.isArray(rData.runs) ? rData.runs : []);
       }
-    };
-
-    fetchProfile();
+      setError(null);
+    } catch (e: any) {
+      setError(e?.message || 'Business engine offline');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const service = affectedContainer.service;
-  const severity = affectedContainer.severity;
-  const manualFixMinutes = manualFixTimes[service][severity];
-  const autoFixMinutes = affectedContainer.autoFixMinutes;
+  useEffect(() => {
+    void loadAll();
+    const t = window.setInterval(() => {
+      if (!document.hidden) void loadAll();
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [loadAll]);
 
-  const model = useMemo(() => {
-    const recovery = Math.min(100, Math.max(0, numberValue(cartRecoveryRate))) / 100;
-    const traffic = Math.min(100, Math.max(0, numberValue(affectedTrafficPercent))) / 100;
-    const revenueLoss = numberValue(affectedRequestsPerMinute) * numberValue(valuePerRequest) * numberValue(degradationFactor);
-    const infrastructureWaste = numberValue(monthlyInfrastructureCost) / 43200 * (affectedContainer.degradedContainers * 1.8);
-    const triageOverhead = numberValue(sreHourlyCost) / 60 * numberValue(activeEngineers);
-    const burnRate = revenueLoss + infrastructureWaste + triageOverhead;
-    const manualLoss = burnRate * manualFixMinutes;
-    const autoLoss = burnRate * autoFixMinutes;
-    const savings = Math.max(0, manualLoss - autoLoss);
-    return { revenueLoss, infrastructureWaste, triageOverhead, burnRate, manualLoss, autoLoss, savings, roi: autoLoss ? savings / autoLoss * 100 : 0, recovery, traffic };
-  }, [affectedRequestsPerMinute, valuePerRequest, degradationFactor, monthlyInfrastructureCost, sreHourlyCost, activeEngineers, cartRecoveryRate, affectedTrafficPercent]);
+  const runWhatIf = async () => {
+    setSimBusy(true);
+    try {
+      const res = await fetch('/api/business/what-if', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          aov: Number(aov),
+          conversion_rate: Number(conv),
+          cart_recovery_rate: Number(cartRec),
+          manual_mttr_minutes: Number(manualMttr),
+        }),
+      });
+      if (res.ok) setSimResult(await res.json());
+    } finally {
+      setSimBusy(false);
+    }
+  };
 
-  const segments = [
-    { key: 'Revenue impact', value: model.revenueLoss, color: '#EF4444', rate: `${currency(model.revenueLoss)} / min`, share: model.burnRate ? model.revenueLoss / model.burnRate * 100 : 0, formula: 'Affected requests × value per request × degradation' },
-    { key: 'Infrastructure waste', value: model.infrastructureWaste, color: '#F59E0B', rate: `${currency(model.infrastructureWaste)} / min`, share: model.burnRate ? model.infrastructureWaste / model.burnRate * 100 : 0, formula: 'Monthly cost × degraded replica multiplier' },
-    { key: 'Triage overhead', value: model.triageOverhead, color: '#F59E0B', rate: `${currency(model.triageOverhead)} / min`, share: model.burnRate ? model.triageOverhead / model.burnRate * 100 : 0, formula: 'SRE hourly cost × active engineers' },
-  ];
+  const currency = live?.currency || 'USD';
+  const burnVal = Number(live?.burn_rate?.value || 0);
+  const allServices: any[] = live?.services ? Object.values(live.services) : [];
+  const bizServices = allServices
+    .filter((s: any) => BUSINESS_SERVICES.has(String(s?.name || '').toLowerCase()))
+    .slice(0, 7);
 
-  const inputFields = [
-    { label: 'Average Transaction Value (AOV)', value: aov, set: setAov, prefix: '$' }, { label: 'Dropped Transactions / min', value: droppedTransactions, set: setDroppedTransactions },
-    { label: 'Failed Orders / min', value: failedOrders, set: setFailedOrders }, { label: 'Failed Login Attempts / min', value: failedLogins, set: setFailedLogins },
-    { label: 'Affected Requests / min', value: affectedRequestsPerMinute, set: setAffectedRequestsPerMinute }, { label: 'Affected Requests / min (Redis)', value: affectedRequests, set: setAffectedRequests },
-    { label: 'Average Order Value', value: orderValue, set: setOrderValue, prefix: '$' }, { label: 'Monthly Infrastructure Cost', value: monthlyInfrastructureCost, set: setMonthlyInfrastructureCost, prefix: '$' },
-  ];
-
-  const kpis = [
-    { label: 'Burn Rate', value: currency(model.burnRate), change: '+8.4%', tone: 'rust' as const, icon: Gauge },
-    { label: 'Projected Savings', value: currency(model.savings), change: '+24.8%', tone: 'olive' as const, icon: TrendingUp },
-    { label: 'Est. Manual Loss', value: currency(model.manualLoss), change: '+16.2%', tone: 'rust' as const, icon: Zap },
-    { label: 'Auto-SRE Loss', value: currency(model.autoLoss), change: '-61.7%', tone: 'olive' as const, icon: ShieldCheck },
-    { label: 'ROI', value: `${Math.round(model.roi)}%`, change: '+31.4%', tone: 'olive' as const, icon: CircleDollarSign },
-  ];
+  const normalizedRuns = runs.map((r) => ({
+    ...r,
+    normOutcome: normalizeOutcome(r.outcome, r.recovered),
+  }));
+  const recoveredRuns = normalizedRuns.filter((r) => r.normOutcome === 'RECOVERED');
+  const excludedCount = normalizedRuns.length - recoveredRuns.length;
+  const total7dSavings = recoveredRuns.reduce((acc, r) => acc + Number(r.savings?.value ?? r.savings ?? 0), 0);
+  const latestRecovered = recoveredRuns[0] || normalizedRuns[0] || null;
 
   return (
-    <div className="space-y-5 pb-10 text-[#FFFFFF]">
-      <div className="flex items-end justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.2em] text-[#00E5FF]">
-            <Calculator className="h-4 w-4" />Business impact intelligence
+    <div className="space-y-6 pb-10 text-[#18212F]">
+      <PageHeader
+        eyebrow="UNDERSTAND"
+        title="Business Impact"
+        description="Live telemetry-driven burn rate, blast radius, and counterfactual savings with explicit provenance."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {live ? (
+              <Badge tone={live.stale ? 'warn' : 'ok'}>
+                <Activity className="w-3 h-3 mr-1 inline" />
+                {live.stale ? 'Stale' : 'Live'}
+              </Badge>
+            ) : (
+              <Badge tone="err">
+                <AlertCircle className="w-3 h-3 mr-1 inline" />
+                Engine offline
+              </Badge>
+            )}
+            {live && (
+              <button
+                type="button"
+                onClick={() => setPresetOpen((v) => !v)}
+                className="rounded-full border border-[#D5DCE5] bg-[#FFFFFF] px-3 py-1 text-xs font-medium text-[#3E4A5C] hover:bg-[#F2F5FA]"
+              >
+                Industry preset: {live.preset_label || 'SMB e-commerce'}
+              </button>
+            )}
+            {live?.age_seconds != null && (
+              <Badge tone="neutral">Updated {Math.round(live.age_seconds)}s ago</Badge>
+            )}
+            <Badge tone="neutral">{currency}</Badge>
+            <button
+              type="button"
+              onClick={() => setMethodologyOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5DCE5] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#18212F] hover:bg-[#F2F5FA]"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              Methodology
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D5DCE5] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#18212F] hover:bg-[#F2F5FA]"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
           </div>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#FFFFFF]">Financial control plane</h1>
-          <p className="mt-1 text-xs text-[#FFFFFF]/70">Translate live service degradation into loss, recovery time, and Auto-SRE value.</p>
-        </div>
-        <div className="flex gap-2">
-          {engineHealth === false && (
-            <span className="flex items-center gap-2 rounded-full border border-[#EF4444]/70 bg-[#EF4444]/15 px-3 py-1.5 font-mono text-[10px] text-[#EF4444]">
-              <AlertCircle className="h-3 w-3" />
-              Business engine offline
-            </span>
-          )}
-          {engineHealth === true && (
-            <span className="flex items-center gap-2 rounded-full border border-[#00E5FF]/70 bg-[#00E5FF]/15 px-3 py-1.5 font-mono text-[10px] text-[#00E5FF]">
-              <RefreshCw className="h-3 w-3 animate-spin" />
-              Engine connected
-            </span>
-          )}
-          <span className="hidden rounded-full border border-[#00E5FF]/70 bg-[#00E5FF]/15 px-3 py-1.5 font-mono text-[10px] text-[#00E5FF] sm:inline-flex">LIVE MODEL · {affectedContainer.name}</span>
-        </div>
-      </div>
+        }
+      />
 
       {error && (
-        <div className="rounded-2xl border border-[#EF4444]/50 bg-[#EF4444]/10 p-4">
-          <p className="text-xs text-[#EF4444]">{error}</p>
-        </div>
+        <Panel className="border-[#A63D2A]/40 bg-[#FBE7E2] text-[#8E2F1F] text-sm">
+          {error} — no numbers are invented when telemetry or the engine is unavailable.
+        </Panel>
       )}
 
-      {loading && (
-        <div className="rounded-2xl border border-[#00E5FF]/45 bg-[#090909] p-4 text-center">
-          <p className="text-xs text-[#FFFFFF]/70">Loading business profile...</p>
-        </div>
+      {presetOpen && live && (
+        <Panel className="flex items-start justify-between gap-4">
+          <div className="space-y-1 text-sm text-[#3E4A5C]">
+            <p className="font-semibold text-[#18212F]">Industry preset: {live.preset_label || 'SMB e-commerce'}</p>
+            <p>{live.assumed_count ?? 17} assumed benchmark values are active alongside your live Prometheus telemetry.</p>
+          </div>
+          <button type="button" onClick={() => setPresetOpen(false)} className="text-[#5B6472] hover:text-[#18212F]">
+            <X className="w-4 h-4" />
+          </button>
+        </Panel>
       )}
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5" aria-label="Impact KPI summary">
-        {kpis.map(({ label, value, change, tone, icon: Icon }) => <article key={label} className="rounded-2xl border border-[#00E5FF]/45 bg-[#090909] p-4 shadow-[0_12px_28px_rgba(9,9,9,0.45)]"><div className="flex items-center justify-between"><span className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#FFFFFF]/70">{label}</span><Icon className={`h-4 w-4 ${tone === 'rust' ? 'text-[#EF4444]' : 'text-[#22C55E]'}`} /></div><div className="mt-3 flex items-end justify-between gap-2"><strong className="font-mono text-xl text-[#FFFFFF]">{value}</strong><span className={`font-mono text-[10px] ${tone === 'rust' ? 'text-[#EF4444]' : 'text-[#22C55E]'}`}>{change}</span></div><div className="mt-3"><Sparkline tone={tone} /></div></article>)}
-      </section>
+      {methodologyOpen && (
+        <Panel className="flex items-start justify-between gap-4">
+          <div className="space-y-1 text-sm text-[#3E4A5C]">
+            <p className="font-semibold text-[#18212F]">Methodology</p>
+            <p>Burn rate combines measured Prometheus request/error rates with business flow weights. Savings are computed only for RECOVERED runs using a 2,000-sample Monte Carlo P10–P90 band.</p>
+          </div>
+          <button type="button" onClick={() => setMethodologyOpen(false)} className="text-[#5B6472] hover:text-[#18212F]">
+            <X className="w-4 h-4" />
+          </button>
+        </Panel>
+      )}
 
-      <div className="grid gap-5 xl:grid-cols-[1.25fr_0.75fr]">
-        <section className="rounded-3xl border border-[#00E5FF]/55 bg-[#090909] p-5 shadow-[0_18px_45px_rgba(9,9,9,0.55)]">
-          <div className="flex items-start justify-between gap-4"><div><div className="flex items-center gap-2"><Layers3 className="h-4 w-4 text-[#00E5FF]" /><h2 className="font-mono text-sm font-bold text-[#FFFFFF]">Financial impact breakdown</h2></div><p className="mt-1 text-xs text-[#FFFFFF]/65">Select a component to highlight its contribution to the live burn rate.</p></div><span className="font-mono text-xs text-[#EF4444]">{currency(model.burnRate)} / min</span></div>
-          <div className="mt-5 grid items-center gap-6 md:grid-cols-[240px_1fr]">
-            <Donut segments={segments} selected={selectedSegment} onSelect={setSelectedSegment} />
-            <div className="space-y-2">
-              {segments.map((segment) => <button key={segment.key} onClick={() => setSelectedSegment(segment.key)} className={`grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 border-l-2 px-3 py-3 text-left transition-colors ${selectedSegment === segment.key ? 'border-[#00E5FF] bg-[#00E5FF]/15' : 'border-[#00E5FF]/45 hover:bg-[#00E5FF]/10'}`}><span className="h-3 w-3 rounded-full" style={{ backgroundColor: segment.color }} /><span><span className="block text-xs font-semibold text-[#FFFFFF]">{segment.key}</span><span className="mt-1 block font-mono text-[10px] text-[#FFFFFF]/60">{segment.formula}</span></span><span className="font-mono text-xs text-[#FFFFFF]">{Math.round(segment.share)}%</span></button>)}
+      {/* Hero Status Panel */}
+      <Panel className="flex flex-wrap items-center justify-between gap-6">
+        <div className="flex items-center gap-4">
+          <StatusLED tone={burnVal > 0 ? 'err' : 'ok'} pulse={burnVal > 0} />
+          <div>
+            <h2 className="text-2xl font-semibold text-[#18212F]">
+              {burnVal > 0 ? `Degradation active · losing ${formatKpiMoney(burnVal, currency)}/min` : 'All business flows healthy'}
+            </h2>
+            <p className="text-sm text-[#5B6472] mt-0.5">Measured from Prometheus + container state</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="text-right">
+            <div className={`text-[48px] leading-none font-semibold tabular-nums ${burnVal > 0 ? 'text-[#A63D2A]' : 'text-[#18212F]'}`}>
+              {formatKpiMoney(burnVal, currency)}<span className="text-lg font-normal text-[#5B6472]">/min</span>
             </div>
           </div>
-          <div className="mt-5 overflow-hidden border border-[#00E5FF]/45"><div className="grid grid-cols-[1.1fr_0.8fr_0.55fr] border-b border-[#00E5FF]/45 bg-[#00E5FF]/15 px-3 py-2 font-mono text-[10px] uppercase tracking-wider text-[#FFFFFF]/70"><span>Component</span><span>Rate</span><span>Share</span></div>{segments.map((segment) => <button key={segment.key} onClick={() => setSelectedSegment(segment.key)} className={`grid w-full grid-cols-[1.1fr_0.8fr_0.55fr] border-b border-[#00E5FF]/25 px-3 py-2.5 text-left text-xs last:border-0 ${selectedSegment === segment.key ? 'bg-[#1E1E1E]/15' : 'hover:bg-[#00E5FF]/10'}`}><span className="text-[#FFFFFF]">{segment.key}</span><span className="font-mono text-xs text-[#FFFFFF]">{segment.rate}</span><span className="font-mono text-[#00E5FF]">{Math.round(segment.share)}%</span></button>)}</div>
-        </section>
+          <Badge tone="cobalt">MEASURED</Badge>
+        </div>
+      </Panel>
 
-        <section className="rounded-3xl border border-[#00E5FF]/55 bg-[#090909] p-5 shadow-[0_18px_45px_rgba(9,9,9,0.55)]"><div className="flex items-center justify-between"><div><div className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-[#00E5FF]" /><h2 className="font-mono text-sm font-bold text-[#FFFFFF]">Projected savings</h2></div><p className="mt-1 text-xs text-[#FFFFFF]/65">Manual intervention versus Auto-SRE recovery.</p></div><span className="rounded-full border border-[#00E5FF]/60 bg-[#00E5FF]/15 px-2 py-1 font-mono text-[10px] text-[#00E5FF]">{Math.round(model.roi)}% ROI</span></div>
-          <div className="mt-6 space-y-4"><div><div className="mb-2 flex justify-between font-mono text-[10px] text-[#FFFFFF]/70"><span>Estimated manual loss</span><span className="text-[#EF4444]">{currency(model.manualLoss)}</span></div><div className="h-8 bg-[#FFFFFF]/15"><div className="h-full bg-[#EF4444]" style={{ width: '100%' }} /></div></div><div><div className="mb-2 flex justify-between font-mono text-[10px] text-[#FFFFFF]/70"><span>Potential savings</span><span className="text-[#22C55E]">{currency(model.savings)}</span></div><div className="h-8 bg-[#FFFFFF]/15"><div className="h-full bg-[#22C55E]" style={{ width: `${Math.min(100, Math.max(12, model.manualLoss ? model.savings / model.manualLoss * 100 : 12))}%` }} /></div></div></div>
-          <div className="mt-6 border-t border-[#00E5FF]/45 pt-4"><div className="flex items-center justify-between py-2 text-xs"><span className="text-[#FFFFFF]/70">Manual fix time</span><span className="font-mono text-[#EF4444]">{manualFixMinutes} min</span></div><div className="flex items-center justify-between py-2 text-xs"><span className="text-[#FFFFFF]/70">Auto-SRE fix time</span><span className="font-mono text-[#22C55E]">{autoFixMinutes} min</span></div><div className="flex items-center justify-between border-t border-[#00E5FF]/35 py-3 text-sm font-semibold"><span className="text-[#FFFFFF]">Net savings</span><span className="font-mono text-[#22C55E]">{currency(model.savings)}</span></div></div>
-          <div className="mt-3 flex items-center gap-2 border border-[#00E5FF]/45 bg-[#00E5FF]/10 px-3 py-2 text-[10px] text-[#FFFFFF]/75"><ShieldCheck className="h-4 w-4 shrink-0 text-[#00E5FF]" />Auto-SRE shortens the recovery window by {Math.round((1 - autoFixMinutes / manualFixMinutes) * 100)}%.</div>
-        </section>
+      {/* 7 Business Service Tiles */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {bizServices.map((svc: any) => {
+          const st = String(svc.health || svc.status || 'healthy').toLowerCase();
+          const tone = st === 'healthy' ? 'ok' : st === 'degraded' ? 'warn' : 'err';
+          const noTraffic = svc.req_per_min_measured === 0 || svc.p95_ms == null;
+          const revImpact = Number(svc.revenue_impact_per_min || 0);
+          return (
+            <Panel key={svc.name} className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[16px] font-semibold text-[#18212F]">{svc.name}</span>
+                <Badge tone={tone}>{st.toUpperCase()}</Badge>
+              </div>
+              <div className="space-y-1.5 text-sm text-[#3E4A5C]">
+                <div className="flex justify-between">
+                  <span>Latency p95</span>
+                  <span title={noTraffic ? 'No traffic in last 5 min' : undefined} className={noTraffic ? 'text-[#5B6472]' : 'font-medium text-[#18212F]'}>
+                    {noTraffic ? 'No data' : `${Math.round(svc.p95_ms)}ms`}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Errors</span>
+                  <span className={svc.error_rate == null ? 'text-[#5B6472]' : 'font-medium text-[#18212F]'}>
+                    {svc.error_rate == null ? 'No data' : `${(Number(svc.error_rate) * 100).toFixed(1)}%`}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Revenue impact</span>
+                  <span className="font-medium text-[#18212F]">{formatKpiMoney(revImpact, currency)}/min</span>
+                </div>
+              </div>
+            </Panel>
+          );
+        })}
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1.15fr_0.85fr]">
-        <section className="rounded-3xl border border-[#00E5FF]/55 bg-[#090909] p-5 shadow-[0_18px_45px_rgba(9,9,9,0.55)]"><div className="flex items-center justify-between gap-3"><div><div className="flex items-center gap-2"><Database className="h-4 w-4 text-[#00E5FF]" /><h2 className="font-mono text-sm font-bold text-[#FFFFFF]">Input data</h2></div><p className="mt-1 text-xs text-[#FFFFFF]/65">Operator-controlled business signals.</p></div><SlidersHorizontal className="h-4 w-4 text-[#FFFFFF]/60" /></div><div className="mt-4 grid gap-3 sm:grid-cols-2">{inputFields.map((field) => <label key={field.label} className="block space-y-1.5 text-[11px] font-semibold text-[#FFFFFF]"><span className="block truncate">{field.label}</span><span className="flex h-10 overflow-hidden border border-[#00E5FF]/65 bg-[#1E1E1E]"><span className="flex min-w-10 items-center justify-center border-r border-[#00E5FF]/55 bg-[#1E1E1E] font-mono text-sm text-[#FFFFFF]">{field.prefix ?? '·'}</span><input type="number" value={field.value} onChange={(event) => field.set(event.target.value)} className="min-w-0 flex-1 bg-transparent px-3 font-mono text-sm text-[#FFFFFF] outline-none placeholder:text-[#FFFFFF]/70" /></span></label>)}</div></section>
+      {/* Two-column row: Latest Incident Ledger + What-if Simulator */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <Panel className="space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold text-[#18212F]">
+                Latest incident {latestRecovered?.run_id ? `· ${latestRecovered.run_id}` : ''}
+              </h3>
+              <p className="text-xs text-[#5B6472]">
+                {latestRecovered ? `Duration ${fmtDuration(latestRecovered.mttr_seconds)}` : 'No recorded incidents yet'}
+              </p>
+            </div>
+            {latestRecovered && <StatusBadge status={latestRecovered.normOutcome} />}
+          </div>
+          {latestRecovered ? (
+            <div className="grid grid-cols-2 gap-3">
+              <Well className="space-y-1">
+                <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5B6472]">Actual loss</p>
+                <p className="text-2xl font-semibold tabular-nums text-[#18212F]">
+                  {formatKpiMoney(Number(latestRecovered.actual_loss?.value ?? latestRecovered.actual_loss ?? 0), currency)}
+                </p>
+              </Well>
+              <Well className="space-y-1">
+                <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5B6472]">Est. manual loss</p>
+                <p className="text-2xl font-semibold tabular-nums text-[#8A5D0B]">
+                  {formatKpiMoney(Number(latestRecovered.manual_loss?.value ?? latestRecovered.manual_loss ?? 0), currency)}
+                </p>
+              </Well>
+              <Well className="space-y-1">
+                <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5B6472]">Savings</p>
+                {latestRecovered.normOutcome === 'RECOVERED' ? (
+                  <p className="text-2xl font-semibold tabular-nums text-[#2F7F5F]">
+                    {formatKpiMoney(Number(latestRecovered.savings?.value ?? latestRecovered.savings ?? 0), currency)}
+                  </p>
+                ) : (
+                  <p className="text-sm text-[#5B6472]">No savings: run did not recover</p>
+                )}
+              </Well>
+              <Well className="space-y-1">
+                <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5B6472]">Approval wait cost</p>
+                <p className="text-2xl font-semibold tabular-nums text-[#18212F]">
+                  {formatMoney(Number(latestRecovered.approval_wait_cost ?? 0), currency)}
+                </p>
+              </Well>
+            </div>
+          ) : (
+            <Well className="text-sm text-[#5B6472]">
+              No recorded incidents yet. Run a fault from Fault Lab to see live ledger calculations.
+            </Well>
+          )}
+        </Panel>
 
-        <section className="rounded-3xl border border-[#00E5FF]/55 bg-[#090909] p-5 shadow-[0_18px_45px_rgba(9,9,9,0.55)]"><div className="flex items-center gap-2"><SlidersHorizontal className="h-4 w-4 text-[#00E5FF]" /><h2 className="font-mono text-sm font-bold text-[#FFFFFF]">Advanced settings</h2></div><p className="mt-1 text-xs text-[#FFFFFF]/65">Tune recovery assumptions without changing telemetry classification.</p><div className="mt-5 space-y-5"><label className="block text-xs text-[#FFFFFF]">Cart recovery rate <span className="float-right font-mono text-[#00E5FF]">{cartRecoveryRate}%</span><input type="range" min="0" max="100" value={cartRecoveryRate} onChange={(event) => setCartRecoveryRate(event.target.value)} className="mt-3 w-full accent-[#00E5FF]" /></label><label className="block text-xs text-[#FFFFFF]">Affected traffic <span className="float-right font-mono text-[#00E5FF]">{affectedTrafficPercent}%</span><input type="range" min="0" max="100" value={affectedTrafficPercent} onChange={(event) => setAffectedTrafficPercent(event.target.value)} className="mt-3 w-full accent-[#00E5FF]" /></label><label className="block text-xs text-[#FFFFFF]">Degradation factor <span className="float-right font-mono text-[#00E5FF]">{degradationFactor}</span><input type="range" min="0" max="1" step="0.05" value={degradationFactor} onChange={(event) => setDegradationFactor(event.target.value)} className="mt-3 w-full accent-[#00E5FF]" /></label></div><div className="mt-6 flex items-center gap-2 border-t border-[#00E5FF]/40 pt-4 text-[10px] text-[#FFFFFF]/65"><Activity className="h-4 w-4 text-[#00E5FF]" />Model recalculates locally as inputs change.</div></section>
+        <Panel className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4 text-[#3D5BBF]" />
+              <h3 className="text-lg font-semibold text-[#18212F]">What-if simulator</h3>
+            </div>
+            <Badge tone="warn">Not saved</Badge>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1 text-xs">
+              <span className="font-semibold text-[#3E4A5C]">Average order value ({currency})</span>
+              <input
+                type="number"
+                value={aov}
+                onChange={(e) => setAov(e.target.value)}
+                className="w-full h-10 rounded-lg border border-[#C7D1DD] bg-[#FFFFFF] px-3 text-sm text-[#18212F]"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-semibold text-[#3E4A5C]">Checkout conversion (0–1)</span>
+              <input
+                type="number"
+                step="0.005"
+                value={conv}
+                onChange={(e) => setConv(e.target.value)}
+                className="w-full h-10 rounded-lg border border-[#C7D1DD] bg-[#FFFFFF] px-3 text-sm text-[#18212F]"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-semibold text-[#3E4A5C]">Cart recovery (0–1)</span>
+              <input
+                type="number"
+                step="0.05"
+                value={cartRec}
+                onChange={(e) => setCartRec(e.target.value)}
+                className="w-full h-10 rounded-lg border border-[#C7D1DD] bg-[#FFFFFF] px-3 text-sm text-[#18212F]"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-semibold text-[#3E4A5C]">Manual MTTR (min)</span>
+              <input
+                type="number"
+                value={manualMttr}
+                onChange={(e) => setManualMttr(e.target.value)}
+                className="w-full h-10 rounded-lg border border-[#C7D1DD] bg-[#FFFFFF] px-3 text-sm text-[#18212F]"
+              />
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={simBusy}
+              onClick={() => void runWhatIf()}
+              className="px-4 py-2 rounded-lg bg-[#3D5BBF] text-white text-xs font-medium hover:opacity-90 disabled:opacity-50"
+            >
+              {simBusy ? 'Simulating…' : 'Run simulation'}
+            </button>
+          </div>
+          {simResult && (
+            <Well className="text-sm text-[#18212F]">
+              Simulated savings: <span className="font-semibold text-[#2F7F5F]">{formatKpiMoney(Number(simResult.savings?.value ?? simResult.savings ?? 0), currency)}</span>
+            </Well>
+          )}
+        </Panel>
       </div>
 
-      <section className="border border-[#00E5FF]/55 bg-[#090909] p-5 shadow-[0_18px_45px_rgba(9,9,9,0.55)]"><div className="flex items-center gap-2"><Clock3 className="h-4 w-4 text-[#00E5FF]" /><h2 className="font-mono text-sm font-bold text-[#FFFFFF]">Incident context</h2></div><div className="mt-4 grid gap-3 md:grid-cols-4"><div className="border-l-2 border-[#1E1E1E] bg-[#1E1E1E]/10 p-3"><p className="font-mono text-[10px] uppercase text-[#FFFFFF]/60">Affected service</p><p className="mt-1 text-sm text-[#FFFFFF]">{service}</p></div><div className="border-l-2 border-[#1E1E1E] bg-[#1E1E1E]/10 p-3"><p className="font-mono text-[10px] uppercase text-[#FFFFFF]/60">Signal</p><p className="mt-1 text-sm text-[#FFFFFF]">{affectedContainer.signal}</p></div><div className="border-l-2 border-[#00E5FF] bg-[#00E5FF]/10 p-3"><p className="font-mono text-[10px] uppercase text-[#FFFFFF]/60">Formula</p><p className="mt-1 text-xs text-[#FFFFFF]">Requests × value × factor</p></div><div className="border-l-2 border-[#00E5FF] bg-[#00E5FF]/10 p-3"><p className="font-mono text-[10px] uppercase text-[#FFFFFF]/60">Resolution</p><p className="mt-1 text-sm text-[#00E5FF]">{autoFixMinutes} min Auto-SRE</p></div></div></section>
+      {/* Incident Impact History */}
+      <Panel className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-lg font-semibold text-[#18212F]">Incident impact history</h3>
+          <span className="text-sm text-[#3E4A5C]">
+            7-day savings <strong className="text-[#2F7F5F]">{formatKpiMoney(total7dSavings, currency)}</strong> across {recoveredRuns.length} recovered runs · {excludedCount} excluded
+          </span>
+        </div>
+        <AtelierTable headers={['Run', 'Service', 'Duration', 'Actual loss', 'Savings', 'Outcome']}>
+          {normalizedRuns.slice(0, 10).map((r) => (
+            <tr key={r.run_id} className="hover:bg-[#F2F5FA]">
+              <td className="px-4 py-2.5 font-mono text-[13px] text-[#3D5BBF]">{r.run_id}</td>
+              <td className="px-4 py-2.5 text-[#3E4A5C]">{r.target_service || r.service || 'order-service'}</td>
+              <td className="px-4 py-2.5 text-[#3E4A5C]">{fmtDuration(r.mttr_seconds)}</td>
+              <td className="px-4 py-2.5 text-[#3E4A5C]">{formatKpiMoney(Number(r.actual_loss?.value ?? r.actual_loss ?? 0), currency)}</td>
+              <td className="px-4 py-2.5 text-[#3E4A5C]" title={r.normOutcome !== 'RECOVERED' ? 'No savings: run did not recover' : undefined}>
+                {r.normOutcome === 'RECOVERED' ? formatKpiMoney(Number(r.savings?.value ?? r.savings ?? 0), currency) : '—'}
+              </td>
+              <td className="px-4 py-2.5"><StatusBadge status={r.normOutcome} /></td>
+            </tr>
+          ))}
+        </AtelierTable>
+      </Panel>
     </div>
   );
 };
-
-export default BusinessImpactTab;

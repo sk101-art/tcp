@@ -13,7 +13,7 @@ $StateRoot = Join-Path $RuntimeRoot "state"
 $LogRoot = Join-Path $RuntimeRoot "logs"
 $StatusRoot = Join-Path $RuntimeRoot "status_bar"
 $StatusScript = Join-Path $PSScriptRoot "status-sync.ps1"
-$ExpectedLaptop1Commit = "cffb15e2b6e30e834bbb5c84eb355e42c99f9094"
+$ExpectedLaptop1Commit = "66266eeddaef69659f7ee34f85810754b6a09654"
 $Phase1ProcessFile = Join-Path $StateRoot "phase1-processes.json"
 $ResultConsumerPidFile = Join-Path $StateRoot "result-consumer.pid"
 $StatusPidFile = Join-Path $StateRoot "status-sync.pid"
@@ -42,6 +42,14 @@ if (Test-Path $DemoEnvPath) {
 }
 if (-not $env:PORT) { $env:PORT = if ($env:UI_PORT) { $env:UI_PORT } else { "3001" } }
 if (-not $env:AUTOSRE_NATS_URL) { $env:AUTOSRE_NATS_URL = "nats://127.0.0.1:4222" }
+if (-not $env:DEBATE_ORCHESTRATOR_MODEL) { $env:DEBATE_ORCHESTRATOR_MODEL = "qwen2.5:3b" }
+
+foreach ($cpuVar in @("CUDA_VISIBLE_DEVICES", "OLLAMA_NUM_GPU", "OLLAMA_LLM_LIBRARY")) {
+    $cpuVal = [Environment]::GetEnvironmentVariable($cpuVar)
+    if ($cpuVal) {
+        Write-Warning "[gpu-check] $cpuVar='$cpuVal' is set in environment and may force Ollama onto CPU!"
+    }
+}
 
 Write-Host "[config] AUTOSRE_NATS_URL=$($env:AUTOSRE_NATS_URL)" -ForegroundColor Cyan
 try {

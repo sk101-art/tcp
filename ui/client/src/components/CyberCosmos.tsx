@@ -35,7 +35,7 @@ export const CyberCosmos: React.FC<CyberCosmosProps> = ({ opacity = 0.8, paused 
       color: string;
     }> = [];
 
-    const colors = ['#FFFFFF', '#FFFFFF', '#FFFFFF', '#00E5FF', '#FFFFFF', '#FFFFFF'];
+    const colors = ['#FFFFFF', '#FFFFFF', '#FFFFFF', 'var(--cobalt)', '#FFFFFF', '#FFFFFF'];
 
     for (let i = 0; i < starCount; i++) {
       stars.push({

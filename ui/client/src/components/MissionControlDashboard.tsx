@@ -1,435 +1,220 @@
-import React, { useState, useEffect } from 'react';
-import {
-  Activity,
-  ShieldAlert,
-  TrendingUp,
-  Clock,
-  Zap,
-  CheckCircle2,
-  AlertTriangle,
-  Loader,
-  RefreshCw,
-} from 'lucide-react';
-import { SimulatedBadge } from './SimulatedBadge';
-import {
-  checkBusinessEngineHealth,
-  fetchIncidentsWithImpact,
-  fetchBusinessProfile,
-  fetchImpactTrending,
-  formatCurrency,
-  IncidentWithImpact,
-  ImpactTrend,
-  BusinessProfile,
-} from '../services/businessImpactService';
+import React, { useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { formatKpiMoney, formatMoney, formatMoneyRange } from '../lib/formatMoney';
+import { AtelierButton, Badge, PageHeader, Panel, SkeletonLine, StatusLED, Well } from './atelier';
 
-export interface SnapshotMeta {
-  connected: boolean;
-  freshness: string | null;
-  generatedAt: string | null;
-  servedAt: string | null;
-  source: string | null;
-}
+const BIZ_SERVICES = new Set(['api-gateway', 'auth-service', 'order-service', 'payment-service', 'postgres-db', 'redis', 'rabbitmq']);
 
 export function MissionControlDashboard() {
-  const [profile, setProfile] = useState<BusinessProfile | null>(null);
-  const [incidents, setIncidents] = useState<IncidentWithImpact[]>([]);
-  const [trends, setTrends] = useState<ImpactTrend[]>([]);
-  const [engineHealthy, setEngineHealthy] = useState<boolean | null>(null);
-  const [loading, setLoading] = useState<boolean>(true);
+  const [snapshot, setSnapshot] = useState<any>(null);
+  const [liveBiz, setLiveBiz] = useState<any>(null);
+  const [monthly, setMonthly] = useState<any>(null);
+  const [ledgerRuns, setLedgerRuns] = useState<any[]>([]);
+  const [skillsCount, setSkillsCount] = useState<number>(0);
+  const [minConfidence, setMinConfidence] = useState<number>(85);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [snapshotSimulated, setSnapshotSimulated] = useState<boolean>(false);
-  const [streamPublishFailures, setStreamPublishFailures] = useState<number>(0);
 
-  const [systemSummary, setSystemSummary] = useState<{
-    healthScore: number | null;
-    activeWarnings: number;
-    serviceCount: number;
-    healthyServiceCount: number;
-    degradedServiceCount: number;
-    unhealthyServiceCount: number;
-  } | null>(null);
-
-  const [snapshotMeta, setSnapshotMeta] = useState<SnapshotMeta>({
-    connected: false,
-    freshness: null,
-    generatedAt: null,
-    servedAt: null,
-    source: null,
-  });
-
-  const loadDashboardData = async () => {
+  const loadAll = async () => {
     try {
-      setLoading(true);
-      setError(null);
-
-      // Fetch snapshot from Laptop1 Gateway BFF
-      const snapshotPromise = fetch('/api/system/snapshot')
-        .then(async (res) => {
-          if (!res.ok) return null;
-          return await res.json();
-        })
-        .catch(() => null);
-
-      const [profileData, incidentsData, trendsData, healthStatus, snapshotData] =
-        await Promise.all([
-          fetchBusinessProfile(),
-          fetchIncidentsWithImpact(5),
-          fetchImpactTrending(7),
-          checkBusinessEngineHealth(),
-          snapshotPromise,
-        ]);
-
-      setProfile(profileData);
-      setIncidents(incidentsData || []);
-      setTrends(trendsData || []);
-      setEngineHealthy(healthStatus);
-
-      if (snapshotData) {
-        const isConnected = Boolean(snapshotData?.laptop1?.available);
-        const freshness = snapshotData?.laptop1?.frontendData?.freshness || null;
-        const generatedAt = snapshotData?.laptop1?.frontendData?.generatedAt || null;
-        const servedAt = snapshotData?.meta?.servedAt || null;
-
-        setSnapshotMeta({
-          connected: isConnected,
-          freshness,
-          generatedAt,
-          servedAt,
-          source: 'Laptop1 Gateway Snapshot',
-        });
-
-        if (snapshotData.summary) {
-          setSystemSummary(snapshotData.summary);
-        } else {
-          setSystemSummary(null);
-        }
-        setSnapshotSimulated(Boolean(snapshotData.simulated));
-        setStreamPublishFailures(Number(snapshotData.stream_publish_failures || 0));
-      } else {
-        setSnapshotSimulated(false);
-        setStreamPublishFailures(0);
-        setSnapshotMeta({
-          connected: false,
-          freshness: null,
-          generatedAt: null,
-          servedAt: null,
-          source: null,
-        });
-        setSystemSummary(null);
+      const [snapRes, bizRes, moRes, skRes, polRes, runsRes] = await Promise.all([
+        fetch('/api/system/snapshot').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/business/live').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/business/monthly-summary?months=6').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/skills').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/settings/policy').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch('/api/business/runs?limit=6').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      setSnapshot(snapRes);
+      setLiveBiz(bizRes);
+      setMonthly(moRes);
+      setLedgerRuns(Array.isArray(runsRes?.runs) ? runsRes.runs : []);
+      setSkillsCount(Array.isArray(skRes?.skills) ? skRes.skills.filter((s: any) => s.status === 'approved').length : 0);
+      if (polRes?.policy?.auto_execute?.min_confidence) {
+        setMinConfidence(Number(polRes.policy.auto_execute.min_confidence));
       }
-    } catch (err) {
-      setError('Failed to load authoritative dashboard data');
-      console.error('Mission Control load error:', err);
+      setError(null);
+    } catch (e: any) {
+      setError(e?.message || 'Failed to load Mission Control telemetry');
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadDashboardData();
-    const interval = setInterval(loadDashboardData, 30000);
-    return () => clearInterval(interval);
+    void loadAll();
+    const t = window.setInterval(() => void loadAll(), 10000);
+    return () => window.clearInterval(t);
   }, []);
 
-  const totalBurnRate = incidents.reduce(
-    (sum, i) => sum + (i.impact?.impact.burn_rate_per_minute || 0),
-    0
+  const allServices: any[] = (liveBiz?.services ? Object.values(liveBiz.services) : (snapshot?.services ? Object.values(snapshot.services) : [])).filter(
+    (s: any) => !String(s.name || '').startsWith('shadow-'),
   );
-  const totalSavings = incidents.reduce(
-    (sum, i) => sum + (i.impact?.impact.projected_savings_usd || 0),
-    0
-  );
+  const bizServices = allServices.filter((s: any) => BIZ_SERVICES.has(String(s.name || '').toLowerCase()));
+  const infraServices = allServices.filter((s: any) => !BIZ_SERVICES.has(String(s.name || '').toLowerCase()));
+  const totalSvc = bizServices.length;
+  const healthySvc = bizServices.filter((s) => String(s.status || s.health || '').toLowerCase() === 'healthy').length;
+  const healthPct = totalSvc > 0 ? Math.round((healthySvc / totalSvc) * 100) : null;
+  const infraHealthy = infraServices.filter((s) => String(s.status || s.health || '').toLowerCase() === 'healthy').length;
 
-  const latestTrend = trends[trends.length - 1];
-
-  if (loading && !snapshotMeta.connected && incidents.length === 0) {
-    return (
-      <div className="flex items-center justify-center h-96">
-        <Loader className="w-8 h-8 animate-spin text-zinc-400" />
-        <span className="ml-3 text-zinc-400 font-mono">Loading Mission Control...</span>
-      </div>
-    );
-  }
+  const incidents: any[] = ledgerRuns.length > 0 ? ledgerRuns : (snapshot?.laptop1?.frontendData?.incidents?.items || []);
+  const burnRate = Number(liveBiz?.burn_rate?.value || 0);
+  const currency = liveBiz?.currency || 'USD';
+  const latestMonth = monthly?.summary?.[0];
+  const totalSavings = Number(latestMonth?.savings || 0);
+  const savRange = latestMonth?.savings_range as [number, number] | undefined;
 
   return (
-    <div className="space-y-6 text-zinc-100">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row items-start md:items-center justify-between border-b border-zinc-800 pb-4 gap-3">
-        <div>
-          <h1 className="text-3xl font-bold text-zinc-100 tracking-tight flex items-center gap-3">
-            Mission Control
-            <span className="text-xs font-normal px-2.5 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-mono">
-              LIVE GATEWAY SNAPSHOT
-            </span>
-            <SimulatedBadge
-              simulated={Boolean(
-                snapshotSimulated ||
-                (systemSummary as any)?.simulated ||
-                incidents.some((inc: any) => inc?.simulated)
-              )}
-            />
-            {streamPublishFailures > 0 && (
-              <span
-                data-testid="stream-incomplete-warning"
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/40 font-mono text-xs font-medium"
-              >
-                live stream incomplete — {streamPublishFailures} events lost
-              </span>
-            )}
-          </h1>
-          <p className="text-sm text-zinc-400 mt-1">
-            Global system health overview and authoritative incident intelligence
-          </p>
-        </div>
-
-        {/* Status Badges */}
-        <div className="flex items-center gap-2 flex-wrap font-mono text-xs">
-          {/* Autonomy Badge: UNAVAILABLE (No authoritative backend proof of full autonomy) */}
-          <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-800/80 border border-zinc-700 text-zinc-400 font-bold">
-            <Zap className="w-3.5 h-3.5 text-zinc-500" />
-            AUTONOMY: UNAVAILABLE
-          </div>
-
-          {/* Business Engine Health */}
-          <div
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md font-bold ${
-              engineHealthy
-                ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400'
-                : 'bg-red-500/10 border border-red-500/20 text-red-400'
-            }`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            {engineHealthy ? 'BI ENGINE: ONLINE' : 'BI ENGINE: OFFLINE'}
-          </div>
-
-          <button
-            onClick={loadDashboardData}
-            disabled={loading}
-            className="px-3 py-1.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold border border-zinc-700 flex items-center gap-1.5 transition-colors disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Sync
-          </button>
-        </div>
-      </div>
-
-      {/* Snapshot Metadata Banner */}
-      <div className={`p-3.5 rounded-lg border flex flex-wrap items-center justify-between text-xs gap-3 ${
-        snapshotMeta.connected
-          ? 'bg-emerald-950/20 border-emerald-800/40 text-emerald-300'
-          : 'bg-red-950/20 border-red-800/40 text-red-300'
-      }`}>
-        <div className="flex items-center gap-2 font-mono">
-          <span className={`w-2 h-2 rounded-full ${snapshotMeta.connected ? 'bg-emerald-400 animate-pulse' : 'bg-red-400'}`} />
-          <span className="font-bold">
-            {snapshotMeta.connected ? 'CONNECTED (LAPTOP1 GATEWAY LIVE)' : 'NOT CONNECTED (GATEWAY OFFLINE)'}
-          </span>
-        </div>
-        <div className="flex items-center gap-4 text-zinc-400 font-mono">
-          {snapshotMeta.freshness && <span>Freshness: <strong className="text-zinc-200">{snapshotMeta.freshness}</strong></span>}
-          {snapshotMeta.generatedAt && (
-            <span className="flex items-center gap-1">
-              <Clock className="w-3 h-3 text-zinc-500" />
-              Generated: <strong className="text-zinc-200">{new Date(snapshotMeta.generatedAt).toLocaleTimeString()}</strong>
-            </span>
-          )}
-        </div>
-      </div>
+    <div className="space-y-6 pb-10">
+      <PageHeader
+        eyebrow="Live Control Plane"
+        title="Mission Control"
+        description="Global service health, live financial burn rate, and verified incident history."
+        actions={
+          <>
+            <Badge tone="cobalt">Approval Gate ≥ {minConfidence}%</Badge>
+            <Badge tone={liveBiz ? 'ok' : 'warn'}>
+              <StatusLED tone={liveBiz ? 'ok' : 'warn'} />
+              {liveBiz ? 'Impact Engine: Live' : 'Impact Engine: Offline'}
+            </Badge>
+            <AtelierButton size="sm" onClick={() => void loadAll()}>
+              <RefreshCw className="h-3.5 w-3.5" /> Sync
+            </AtelierButton>
+          </>
+        }
+      />
 
       {error && (
-        <div className="bg-red-950/20 border border-red-900/50 p-3 rounded-lg text-red-400 text-sm">
+        <Panel className="border-[var(--err)]/40 bg-[var(--err-wash)] text-sm text-[var(--err)]">
           {error}
-        </div>
+        </Panel>
       )}
 
-      {/* System Health Grid */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* System Health Card (Authoritative from Snapshot) */}
-        <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl flex flex-col justify-between hover:border-zinc-700 transition-colors">
-          <div className="flex justify-between items-start mb-4">
-            <span className="text-zinc-400 text-sm font-medium">
-              System Health
-            </span>
-            <Activity className="w-5 h-5 text-emerald-500" />
-          </div>
-          <div>
-            <div className="text-3xl font-bold text-zinc-100 font-mono">
-              {systemSummary?.healthScore !== null && systemSummary?.healthScore !== undefined
-                ? `${systemSummary.healthScore}%`
-                : 'UNAVAILABLE'}
-            </div>
-            <div className="text-xs text-emerald-500 mt-1 flex items-center gap-1 font-mono">
-              {systemSummary
-                ? `${systemSummary.healthyServiceCount}/${systemSummary.serviceCount} Services Healthy`
-                : 'Gateway snapshot score'}
-            </div>
-          </div>
+      {loading && !snapshot ? (
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
+            <Panel key={i}>
+              <SkeletonLine className="h-4 w-28" />
+              <SkeletonLine className="mt-4 h-12 w-36" />
+            </Panel>
+          ))}
         </div>
+      ) : (
+        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-4">
+          {/* Health */}
+          <Panel lift>
+            <div className="flex items-center justify-between text-xs font-medium text-[var(--muted)]">
+              <span>Service Health</span>
+              <StatusLED tone={totalSvc > 0 && healthySvc === totalSvc ? 'ok' : 'warn'} pulse={healthySvc < totalSvc} />
+            </div>
+            <Well className="mt-3" padding="sm">
+              <div className="atelier-kpi-num text-[var(--graphite)]">
+                {healthPct !== null ? `${healthPct}%` : '—'}
+              </div>
+              <div className="mt-1 text-xs text-[var(--muted)]">
+                {totalSvc > 0 ? `${healthySvc} of ${totalSvc} healthy` : 'Waiting for snapshot'}
+                {infraServices.length > 0 && ` · Infra: ${infraHealthy}/${infraServices.length} healthy`}
+              </div>
+            </Well>
+          </Panel>
 
-        {/* Recent Incidents Card (Renamed from Active Incidents) */}
-        <div className="bg-red-950/20 border border-red-900/50 p-5 rounded-xl flex flex-col justify-between shadow-[0_0_15px_rgba(239,68,68,0.05)] hover:border-red-900 transition-colors">
-          <div className="flex justify-between items-start mb-4">
-            <span className="text-red-400 text-sm font-medium">
-              Recent Incidents
-            </span>
-            <ShieldAlert className="w-5 h-5 text-red-500 animate-pulse" />
-          </div>
-          <div>
-            <div className="text-3xl font-bold text-red-400 font-mono">
-              {incidents.length} Recorded
+          {/* Burn Rate */}
+          <Panel lift>
+            <div className="flex items-center justify-between text-xs font-medium text-[var(--muted)]">
+              <span>Live Burn Rate</span>
+              <Badge tone={burnRate > 0 ? 'err' : 'ok'}>{burnRate > 0 ? 'Active' : 'Healthy'}</Badge>
             </div>
-            <div className="text-xs text-red-500/80 mt-1 font-mono">
-              {incidents.length > 0
-                ? `${incidents.filter(i => i.severity === 'P1' || i.severity === 'CRITICAL' || i.severity === 'HIGH').length} High/P1 Severity`
-                : 'No recent incidents'}
-            </div>
-          </div>
-        </div>
+            <Well className="mt-3" padding="sm">
+              <div className={`atelier-kpi-num ${burnRate > 0 ? 'text-[var(--err)]' : 'text-[var(--graphite)]'}`}>
+                {formatKpiMoney(burnRate, currency)}
+                <span className="ml-1 text-sm font-normal text-[var(--muted)]">/min</span>
+              </div>
+              <div className="mt-1 text-xs text-[var(--muted)]">
+                {liveBiz?.burn_rate?.low != null && burnRate > 0
+                  ? `P10–P90: ${formatMoneyRange(liveBiz.burn_rate.low, liveBiz.burn_rate.high, currency)}/min`
+                  : 'All business flows nominal'}
+              </div>
+            </Well>
+          </Panel>
 
-        {/* Current Burn Rate Card (Projected Financial Model) */}
-        <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-xl flex flex-col justify-between hover:border-zinc-700 transition-colors">
-          <div className="flex justify-between items-start mb-4">
-            <span className="text-zinc-400 text-sm font-medium">
-              Burn Rate (Projected)
-            </span>
-            <TrendingUp className="w-5 h-5 text-orange-500" />
-          </div>
-          <div>
-            <div className="text-3xl font-bold text-zinc-100 font-mono">
-              {formatCurrency(totalBurnRate)}
-              <span className="text-sm text-zinc-500">/min</span>
+          {/* Projected Savings */}
+          <Panel lift>
+            <div className="flex items-center justify-between text-xs font-medium text-[var(--muted)]">
+              <span>Cost Avoided</span>
+              <Badge tone="warn" title="Counterfactual manual MTTR is an assumption (Monte Carlo P10–P90)">
+                assumed
+              </Badge>
             </div>
-            <div className="text-xs text-zinc-500 mt-1 font-mono">
-              PROJECTED / FINANCIAL MODEL
-            </div>
-          </div>
-        </div>
+            <Well className="mt-3" padding="sm">
+              <div className="atelier-kpi-num text-[var(--ok)]">
+                {formatKpiMoney(totalSavings, currency)}
+              </div>
+              <div className="mt-1 text-xs text-[var(--muted)]">
+                {savRange ? `P10–P90: ${formatMoneyRange(savRange[0], savRange[1], currency)}` : 'No ledgers recorded yet'}
+              </div>
+            </Well>
+          </Panel>
 
-        {/* Projected Savings Card */}
-        <div className="bg-emerald-950/20 border border-emerald-900/50 p-5 rounded-xl flex flex-col justify-between hover:border-emerald-900 transition-colors">
-          <div className="flex justify-between items-start mb-4">
-            <span className="text-emerald-400 text-sm font-medium">
-              Projected Savings
-            </span>
-            <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-          </div>
-          <div>
-            <div className="text-3xl font-bold text-emerald-400 font-mono">
-              {formatCurrency(totalSavings)}
+          {/* Skills & Incidents */}
+          <Panel lift>
+            <div className="flex items-center justify-between text-xs font-medium text-[var(--muted)]">
+              <span>Learned Skills</span>
+              <Badge tone="cobalt">{incidents.length} recent</Badge>
             </div>
-            <div className="text-xs text-emerald-500 mt-1 font-mono">
-              ESTIMATED (FINANCIAL MODEL)
-            </div>
-          </div>
+            <Well className="mt-3" padding="sm">
+              <div className="atelier-kpi-num text-[var(--graphite)]">{skillsCount}</div>
+              <div className="mt-1 text-xs text-[var(--muted)]">Approved remediation skills</div>
+            </Well>
+          </Panel>
         </div>
-      </section>
+      )}
 
       {/* Recent Incidents */}
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold text-zinc-100 flex items-center justify-between">
-          <span>Recent Incidents ({incidents.length})</span>
-          <span className="text-xs font-mono font-normal text-zinc-500">
-            Authoritative Records
-          </span>
-        </h2>
-        <div className="bg-zinc-900 border border-zinc-800 rounded-xl overflow-hidden">
-          {incidents.length === 0 ? (
-            <div className="p-6 text-center text-zinc-400 font-mono text-sm">
-              No recent incidents recorded
-            </div>
-          ) : (
-            <div className="divide-y divide-zinc-800">
-              {incidents.slice(0, 5).map((incident) => (
-                <div
-                  key={incident.incident_id}
-                  className="p-4 hover:bg-zinc-800/50 transition-colors"
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <div className="flex items-start gap-3">
-                      {incident.severity === 'P1' || incident.severity === 'CRITICAL' ? (
-                        <ShieldAlert className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />
-                      ) : (
-                        <AlertTriangle className="w-4 h-4 text-yellow-500 mt-0.5 flex-shrink-0" />
-                      )}
-                      <div>
-                        <p className="text-sm font-medium text-zinc-100">
-                          {incident.title}
-                        </p>
-                        <p className="text-xs text-zinc-500 font-mono">
-                          {incident.service_type} • INCIDENT ID: {incident.incident_id}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs px-2.5 py-1 rounded font-mono uppercase font-bold ${
-                        incident.severity === 'P1' || incident.severity === 'CRITICAL'
-                          ? 'text-red-400 bg-red-400/10 border border-red-500/20'
-                          : 'text-amber-400 bg-amber-400/10 border border-amber-500/20'
-                      }`}
-                    >
-                      {incident.severity}
-                    </span>
-                  </div>
-                  {incident.impact && (
-                    <div className="ml-7 text-xs text-zinc-500 space-y-1 font-mono">
-                      <div>
-                        Burn Rate:{' '}
-                        <span className="text-orange-400 font-bold">
-                          {formatCurrency(
-                            incident.impact.impact.burn_rate_per_minute
-                          )}
-                          /min
-                        </span>
-                      </div>
-                      <div>
-                        Projected Savings:{' '}
-                        <span className="text-emerald-400 font-bold">
-                          {formatCurrency(
-                            incident.impact.impact.projected_savings_usd
-                          )}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
+      <Panel>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[var(--graphite)]">Recent Incident Cycles</h2>
+          <span className="text-xs text-[var(--muted)]">{incidents.length} recorded</span>
         </div>
-      </section>
-
-      {/* Trend Summary (Projected Financial Models) */}
-      {latestTrend && (
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-zinc-100 flex items-center justify-between">
-            <span>7-Day Financial Impact Trend</span>
-            <span className="text-xs font-mono font-normal text-zinc-500">
-              PROJECTED / FINANCIAL MODEL
-            </span>
-          </h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 font-mono">
-            <div className="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
-              <p className="text-zinc-400 text-sm mb-2">Avg Burn Rate (Projected)</p>
-              <p className="text-2xl font-bold text-zinc-100">
-                {formatCurrency(latestTrend.average_burn_rate)}
-                <span className="text-sm text-zinc-500">/min</span>
-              </p>
-            </div>
-            <div className="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
-              <p className="text-zinc-400 text-sm mb-2">Total Projected Savings</p>
-              <p className="text-2xl font-bold text-emerald-400">
-                {formatCurrency(latestTrend.total_projected_savings)}
-              </p>
-            </div>
-            <div className="bg-zinc-900 border border-zinc-800 p-4 rounded-xl">
-              <p className="text-zinc-400 text-sm mb-2">Incident Count (7-Day)</p>
-              <p className="text-2xl font-bold text-zinc-100">
-                {latestTrend.incident_count}
-              </p>
-            </div>
+        {incidents.length === 0 ? (
+          <Well className="text-center text-xs text-[var(--muted)]">
+            No recent incidents recorded in the active snapshot.
+          </Well>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b border-[var(--line)] text-xs uppercase text-[var(--muted)]">
+                <tr>
+                  <th className="py-2 pr-3">Incident ID</th>
+                  <th className="py-2 pr-3">Service</th>
+                  <th className="py-2 pr-3">Summary</th>
+                  <th className="py-2 text-right">Severity</th>
+                </tr>
+              </thead>
+              <tbody>
+                {incidents.slice(0, 6).map((inc, idx) => {
+                  const sev = String(inc.severity || inc.outcome || 'VERIFIED').toUpperCase();
+                  const tone = sev === 'CRITICAL' || sev === 'HIGH' || sev === 'FAILED' ? 'err' : sev === 'MEDIUM' ? 'warn' : 'ok';
+                  const idStr = inc.run_id || inc.incident_id || inc.id;
+                  const svcStr = inc.target_service || inc.service || '—';
+                  const sumStr = inc.summary || inc.anomaly || (inc.duration_minutes != null ? `${Number(inc.duration_minutes).toFixed(2)}m · saved ${formatMoney(Number(inc.savings?.value || 0), inc.currency)}` : '—');
+                  return (
+                    <tr key={idStr || idx} className="border-b border-[var(--line)] last:border-0 odd:bg-[var(--porcelain)]/60">
+                      <td className="atelier-mono py-2.5 pr-3 text-xs text-[var(--cobalt-ink)]">
+                        {idStr}
+                      </td>
+                      <td className="py-2.5 pr-3 font-medium">{svcStr}</td>
+                      <td className="py-2.5 pr-3 text-xs text-[var(--muted)]">{sumStr}</td>
+                      <td className="py-2.5 text-right">
+                        <Badge tone={tone}>{sev}</Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        </section>
-      )}
+        )}
+      </Panel>
     </div>
   );
 }

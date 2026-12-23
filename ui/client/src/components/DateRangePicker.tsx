@@ -41,7 +41,7 @@ export function DateRangePicker({ onRangeChange }: DateRangePickerProps) {
     <div className="relative inline-block text-left">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-[#090909]/85 border border-[#00E5FF]/40 text-[#FFFFFF] text-xs font-mono font-bold shadow-[0_0_15px_rgba(0,229,255,0.15)] hover:bg-[#1E1E1E]/20 transition-all active:scale-[0.97]"
+        className="flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-[#090909]/85 border border-[var(--cobalt)]/40 text-[#FFFFFF] text-xs font-mono font-bold shadow-[var(--shadow-1)] hover:bg-[#1E1E1E]/20 transition-all active:scale-[0.97]"
       >
         <CalendarIcon className="w-4 h-4 text-[#FFFFFF]" />
         <span>{selectedPreset}</span>
@@ -49,9 +49,9 @@ export function DateRangePicker({ onRangeChange }: DateRangePickerProps) {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-72 origin-top-right rounded-2xl glass-panel p-4 shadow-[0_0_40px_rgba(255,255,255,0.3)] border border-[#00E5FF]/50 bg-[#090909]/95 z-50 text-[#FFFFFF]">
+        <div className="absolute right-0 mt-2 w-72 origin-top-right rounded-2xl glass-panel p-4 shadow-[var(--shadow-1)] border border-[var(--cobalt)]/50 bg-[#090909]/95 z-50 text-[#FFFFFF]">
           <div className="space-y-3">
-            <div className="text-xs font-mono font-bold text-[#FFFFFF] border-b border-[#00E5FF]/30 pb-2">
+            <div className="text-xs font-mono font-bold text-[#FFFFFF] border-b border-[var(--cobalt)]/30 pb-2">
               Select Telemetry Time Window
             </div>
 
@@ -62,7 +62,7 @@ export function DateRangePicker({ onRangeChange }: DateRangePickerProps) {
                   onClick={() => handleSelectPreset(preset)}
                   className={`w-full text-left px-3 py-2 rounded-xl text-xs font-mono flex items-center justify-between transition-all ${
                     selectedPreset === preset
-                      ? 'bg-[#1E1E1E] text-[#090909] font-bold shadow-[0_0_15px_rgba(0,229,255,0.4)]'
+                      ? 'bg-[#1E1E1E] text-[#090909] font-bold shadow-[var(--shadow-1)]'
                       : 'text-[#FFFFFF] hover:bg-[#1E1E1E]/15 hover:text-[#FFFFFF]'
                   }`}
                 >
@@ -73,14 +73,14 @@ export function DateRangePicker({ onRangeChange }: DateRangePickerProps) {
             </div>
 
             {selectedPreset === 'Custom Range' && (
-              <div className="pt-2 border-t border-[#00E5FF]/30 space-y-2">
+              <div className="pt-2 border-t border-[var(--cobalt)]/30 space-y-2">
                 <div>
                   <label className="text-[10px] font-mono text-[#FFFFFF]">Start Time</label>
                   <input
                     type="datetime-local"
                     value={startDate}
                     onChange={(e) => setStartDate(e.target.value)}
-                    className="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#090909] border border-[#00E5FF]/40 text-xs font-mono text-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-[#FFFFFF]"
+                    className="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#090909] border border-[var(--cobalt)]/40 text-xs font-mono text-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-[#FFFFFF]"
                   />
                 </div>
                 <div>
@@ -89,12 +89,12 @@ export function DateRangePicker({ onRangeChange }: DateRangePickerProps) {
                     type="datetime-local"
                     value={endDate}
                     onChange={(e) => setEndDate(e.target.value)}
-                    className="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#090909] border border-[#00E5FF]/40 text-xs font-mono text-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-[#FFFFFF]"
+                    className="w-full mt-1 px-3 py-1.5 rounded-lg bg-[#090909] border border-[var(--cobalt)]/40 text-xs font-mono text-[#FFFFFF] focus:outline-none focus:ring-1 focus:ring-[#FFFFFF]"
                   />
                 </div>
                 <button
                   onClick={handleApplyCustom}
-                  className="w-full mt-2 py-2 rounded-xl bg-[#1E1E1E] text-[#090909] font-bold text-xs font-mono shadow-[0_0_15px_rgba(0,229,255,0.5)] hover:bg-[#1E1E1E] transition-all"
+                  className="w-full mt-2 py-2 rounded-xl bg-[#1E1E1E] text-[#090909] font-bold text-xs font-mono shadow-[var(--shadow-1)] hover:bg-[#1E1E1E] transition-all"
                 >
                   Apply Custom Range
                 </button>

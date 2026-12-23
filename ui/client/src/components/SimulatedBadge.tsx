@@ -13,7 +13,7 @@ export const SimulatedBadge: React.FC<SimulatedBadgeProps> = ({
   return (
     <span
       data-testid="simulated-badge"
-      className={`inline-flex items-center rounded-full border border-amber-500/60 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-amber-400 ${className}`}
+      className={`inline-flex items-center rounded-full border border-amber-500/60 bg-amber-500/15 px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#8A5D0B] ${className}`}
       title="Data or outcome produced by simulator"
     >
       SIMULATED

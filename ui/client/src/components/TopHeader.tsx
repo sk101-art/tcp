@@ -1,26 +1,86 @@
-/* Desktop command surface: status-only top rail; primary view navigation lives in the Gemini-inspired sidebar. */
 import React from 'react';
-import { ShieldAlert } from 'lucide-react';
-import { DateRangePicker } from './DateRangePicker';
+import { MonitorPlay, Moon, Sun } from 'lucide-react';
+import { useAppStore } from '../stores/appStore';
+import { Badge, StatusLED } from './atelier';
 
 interface TopHeaderProps {
+  pageTitle: string;
   activeIncidentsCount: number;
+  healthyServices?: number | null;
+  totalServices?: number | null;
+  operationSummary?: string | null;
+  onOpenTheater?: () => void;
 }
 
-export const TopHeader: React.FC<TopHeaderProps> = ({ activeIncidentsCount }) => (
-  <header aria-label="Global observability controls" className="telemetry-rail mx-3 mt-3 mb-2 min-h-16 rounded-[22px] px-3 sm:mx-4 sm:mt-4 sm:mb-3 sm:px-5 flex items-center justify-between gap-3 backdrop-blur-xl z-20 shrink-0 overflow-hidden text-[#FFFFFF]">
-    <div className="flex min-w-0 items-center gap-3">
-      <div className="flex min-w-0 items-center gap-2 rounded-full border border-[#00E5FF]/50 bg-[#090909] px-3.5 py-1.5 text-xs font-mono text-[#FFFFFF] shadow-[0_0_15px_rgba(0,229,255,0.2)]">
-        <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#1E1E1E] shadow-[0_0_10px_#00E5FF]" />
-        <span className="truncate">us-east-1 Production Cluster</span>
+export const TopHeader: React.FC<TopHeaderProps> = ({
+  pageTitle,
+  activeIncidentsCount,
+  healthyServices,
+  totalServices,
+  operationSummary,
+  onOpenTheater,
+}) => {
+  const { theme, toggleTheme, presentationMode, setPresentationMode } = useAppStore();
+  const hasCounts = typeof healthyServices === 'number' && typeof totalServices === 'number' && totalServices > 0;
+  const degraded = hasCounts ? healthyServices! < totalServices! : activeIncidentsCount > 0;
+  const healthLabel = hasCounts
+    ? `${healthyServices} of ${totalServices} services healthy`
+    : activeIncidentsCount > 0
+      ? `${activeIncidentsCount} incident active`
+      : 'All systems healthy';
+
+  return (
+    <header
+      aria-label="Global controls"
+      className="mx-4 mt-3 mb-2 flex min-h-14 shrink-0 items-center justify-between gap-3 rounded-[20px] border border-[var(--silver)] bg-[var(--crystal)] px-5 py-2 shadow-[var(--shadow-1),var(--inset-hi)]"
+    >
+      <div className="flex min-w-0 items-center gap-4">
+        <span className="atelier-serif truncate text-xl text-[var(--graphite)]">{pageTitle}</span>
+        <div className="hidden h-4 w-px bg-[var(--line)] sm:block" />
+        <div className="hidden items-center gap-2 text-xs text-[var(--graphite-2)] sm:flex">
+          <StatusLED tone={degraded ? 'warn' : 'ok'} pulse={degraded} label="Global health" />
+          <span className="font-medium">{healthLabel}</span>
+        </div>
+
+        {operationSummary && (
+          <button
+            type="button"
+            onClick={onOpenTheater}
+            className="hidden cursor-pointer items-center gap-2 rounded-full border border-[var(--cobalt)]/30 bg-[var(--cobalt-wash)] px-3 py-1 text-xs font-medium text-[var(--cobalt-ink)] md:inline-flex"
+          >
+            <StatusLED tone="cobalt" pulse />
+            <span className="max-w-[260px] truncate">{operationSummary}</span>
+          </button>
+        )}
       </div>
-      <div className="hidden items-center gap-2 rounded-full border border-[#00E5FF]/50 bg-[#090909] px-3.5 py-1.5 text-xs font-mono text-[#FFFFFF] shadow-[0_0_15px_rgba(0,229,255,0.3)] md:flex">
-        <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#FFFFFF]" />
-        <span>{activeIncidentsCount} Active Incident{activeIncidentsCount > 1 ? 's' : ''} (Purple Pulse)</span>
+
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setPresentationMode(!presentationMode)}
+          title="Toggle Presentation Mode (1920x1080 recording layout)"
+          className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-all ${
+            presentationMode
+              ? 'border-[var(--cobalt-ink)] bg-[var(--cobalt)] text-white shadow-[var(--shadow-1)]'
+              : 'border-[var(--silver)] bg-[var(--porcelain)] text-[var(--graphite-2)] hover:bg-[var(--crystal)]'
+          }`}
+        >
+          <MonitorPlay className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">{presentationMode ? 'Presenting' : 'Present'}</span>
+        </button>
+
+        <button
+          type="button"
+          aria-label="Toggle appearance theme"
+          onClick={toggleTheme}
+          className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[var(--silver)] bg-[var(--porcelain)] px-3 text-xs font-medium text-[var(--graphite-2)] shadow-[var(--shadow-1)] hover:bg-[var(--crystal)]"
+        >
+          {theme === 'porcelain' ? <Moon className="h-3.5 w-3.5" /> : <Sun className="h-3.5 w-3.5" />}
+          <span className="hidden sm:inline">{theme === 'porcelain' ? 'Porcelain' : 'Graphite'}</span>
+        </button>
+
+        {presentationMode && <Badge tone="cobalt">1080p Ready</Badge>}
       </div>
-    </div>
-    <div className="shrink-0">
-      <DateRangePicker />
-    </div>
-  </header>
-);
+    </header>
+  );
+};

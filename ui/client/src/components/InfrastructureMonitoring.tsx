@@ -10,6 +10,8 @@ import {
   Server,
   Zap,
 } from 'lucide-react';
+import { FreshnessBadge } from './FreshnessBadge';
+import { useLiveSnapshot, type ContainerHistoryPoint } from '../hooks/useLiveSnapshot';
 
 export interface Service {
   id: string;
@@ -25,7 +27,32 @@ export interface Service {
   region: string | null;
   replicas: number | null;
   dockerStatus?: string | null;
-  healthScore?: number | null;
+  restarts?: number | null;
+  actuatorStatus?: string | null;
+  probeLatencyMs?: number | null;
+  history?: ContainerHistoryPoint[];
+}
+
+function CpuSparkline({ points }: { points: ContainerHistoryPoint[] }) {
+  const vals = points.map((p) => p.cpu_pct).filter((v): v is number => typeof v === 'number');
+  if (vals.length < 2) {
+    return <span className="text-xs font-mono text-zinc-500">no sparkline data yet</span>;
+  }
+  const w = 180;
+  const h = 36;
+  const max = Math.max(10, ...vals);
+  const coords = vals
+    .map((v, i) => {
+      const x = (i / (vals.length - 1)) * w;
+      const y = h - (v / max) * (h - 4) - 2;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(' ');
+  return (
+    <svg width={w} height={h} className="overflow-visible">
+      <polyline fill="none" stroke="#22d3ee" strokeWidth="1.75" points={coords} />
+    </svg>
+  );
 }
 
 export interface SnapshotMeta {
@@ -37,6 +64,7 @@ export interface SnapshotMeta {
 }
 
 export function InfrastructureMonitoring() {
+  const { snapshot: liveSnapshot, ageSeconds, isStale } = useLiveSnapshot();
   const [services, setServices] = useState<Service[]>([]);
   const [selectedService, setSelectedService] = useState<Service | null>(null);
   const [filter, setFilter] = useState<'all' | 'healthy' | 'warning' | 'critical' | 'unknown'>('all');
@@ -150,10 +178,56 @@ export function InfrastructureMonitoring() {
 
   useEffect(() => {
     fetchSnapshot();
-    // Refetch periodically no faster than every 30 seconds
-    const interval = setInterval(fetchSnapshot, 30000);
-    return () => clearInterval(interval);
   }, []);
+
+  useEffect(() => {
+    if (!liveSnapshot || !Array.isArray(liveSnapshot.containers) || liveSnapshot.containers.length === 0) return;
+    const mapped: Service[] = liveSnapshot.containers.map((c) => {
+      let type: 'gateway' | 'service' | 'database' | 'cache' = 'service';
+      if (c.name.includes('gateway')) type = 'gateway';
+      else if (/postgres|db|database|mysql|mongo/i.test(c.name)) type = 'database';
+      else if (/redis|cache|rabbitmq/i.test(c.name)) type = 'cache';
+
+      let status: 'healthy' | 'warning' | 'critical' | 'unknown' = 'unknown';
+      if (c.health === 'healthy') status = 'healthy';
+      else if (c.health === 'degraded') status = 'warning';
+      else if (c.health === 'paused' || c.health === 'down' || c.health === 'unhealthy') status = 'critical';
+
+      return {
+        id: c.name,
+        name: c.name,
+        type,
+        status,
+        cpu: c.cpu_pct ?? null,
+        memory: c.mem_pct ?? null,
+        latency: c.p95_ms !== null && c.p95_ms !== undefined ? `${c.p95_ms} ms` : 'no data',
+        requestsPerSec: null,
+        errorRate: c.err_rate !== null && c.err_rate !== undefined ? `${(c.err_rate * 100).toFixed(2)}%` : 'no data',
+        uptime: c.docker_status || null,
+        region: null,
+        replicas: 1,
+        dockerStatus: c.docker_status || null,
+        restarts: c.restarts ?? null,
+        actuatorStatus: c.actuator_status ?? null,
+        probeLatencyMs: c.probe_latency_ms ?? null,
+        history: c.history || [],
+      };
+    });
+    setServices(mapped);
+    setLoading(false);
+    setError(null);
+    setSnapshotMeta({
+      connected: true,
+      freshness: isStale ? 'stale' : 'live',
+      generatedAt: liveSnapshot.as_of,
+      servedAt: liveSnapshot.as_of,
+      source: 'Live Snapshot SSE',
+    });
+    setSelectedService((prev) => {
+      if (!prev) return mapped[0] || null;
+      return mapped.find((s) => s.id === prev.id) || mapped[0] || null;
+    });
+  }, [liveSnapshot, isStale]);
 
   const filtered = services.filter((s) =>
     filter === 'all' ? true : s.status === filter
@@ -162,13 +236,13 @@ export function InfrastructureMonitoring() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'healthy':
-        return 'text-emerald-400 bg-emerald-400/10 border-emerald-400/20';
+        return 'text-[#2F7F5F] bg-emerald-400/10 border-emerald-400/20';
       case 'warning':
         return 'text-orange-400 bg-orange-400/10 border-orange-400/20';
       case 'critical':
-        return 'text-red-400 bg-red-400/10 border-red-400/20';
+        return 'text-[#A63D2A] bg-red-400/10 border-red-400/20';
       default:
-        return 'text-zinc-400 bg-zinc-800 border-zinc-700';
+        return 'text-[var(--ink-2)] bg-[var(--surface-1)] border-[var(--line-1)]';
     }
   };
 
@@ -206,11 +280,12 @@ export function InfrastructureMonitoring() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="border-b border-zinc-800 pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="border-b border-[var(--line-1)] pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-bold text-zinc-100 tracking-tight flex items-center gap-3">
+          <h1 className="text-3xl font-bold text-[var(--ink-1)] tracking-tight flex items-center gap-3">
             Infrastructure Monitoring
-            {loading && <Loader2 className="w-5 h-5 text-cyan-400 animate-spin" />}
+            {loading && <Loader2 className="w-5 h-5 text-[var(--cobalt)] animate-spin" />}
+            <FreshnessBadge measuredAt={liveSnapshot?.as_of} ageSeconds={ageSeconds} stale={isStale} />
           </h1>
           <p className="text-sm text-zinc-500 mt-1">
             Authoritative Laptop1 service topology and resource utilization
@@ -218,27 +293,27 @@ export function InfrastructureMonitoring() {
         </div>
 
         {/* Source & Freshness Metadata */}
-        <div className="flex items-center gap-3 bg-zinc-900 border border-zinc-800 px-3 py-2 rounded-lg text-xs font-mono">
+        <div className="flex items-center gap-3 bg-[var(--surface-1)] border border-[var(--line-1)] px-3 py-2 rounded-lg text-xs font-mono">
           <div className="flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full ${snapshotMeta.connected ? 'bg-emerald-500' : 'bg-red-500 animate-pulse'}`} />
-            <span className={snapshotMeta.connected ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
+            <span className={snapshotMeta.connected ? 'text-[#2F7F5F] font-semibold' : 'text-[#A63D2A] font-semibold'}>
               {snapshotMeta.connected ? 'LIVE CONNECTED' : 'NOT CONNECTED'}
             </span>
           </div>
           {snapshotMeta.freshness && (
-            <span className="text-zinc-400 border-l border-zinc-800 pl-3">
-              STATUS: <span className="text-cyan-400 uppercase">{snapshotMeta.freshness}</span>
+            <span className="text-[var(--ink-2)] border-l border-[var(--line-1)] pl-3">
+              STATUS: <span className="text-[var(--cobalt)] uppercase">{snapshotMeta.freshness}</span>
             </span>
           )}
           {snapshotMeta.generatedAt && (
-            <span className="text-zinc-500 border-l border-zinc-800 pl-3 hidden sm:inline flex items-center gap-1">
+            <span className="text-zinc-500 border-l border-[var(--line-1)] pl-3 hidden sm:inline flex items-center gap-1">
               <Clock className="w-3 h-3 inline" /> {new Date(snapshotMeta.generatedAt).toLocaleTimeString()}
             </span>
           )}
           <button
             onClick={fetchSnapshot}
             disabled={loading}
-            className="border-l border-zinc-800 pl-2 text-zinc-400 hover:text-zinc-200 transition-colors"
+            className="border-l border-[var(--line-1)] pl-2 text-[var(--ink-2)] hover:text-[var(--ink-1)] transition-colors"
             title="Refresh snapshot"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -248,14 +323,14 @@ export function InfrastructureMonitoring() {
 
       {/* Error Alert when Not Connected */}
       {error && (
-        <div className="bg-red-950/30 border border-red-800/50 p-4 rounded-lg flex items-center justify-between text-red-300 text-sm">
+        <div className="bg-red-950/30 border border-red-800/50 p-4 rounded-lg flex items-center justify-between text-[#A63D2A] text-sm">
           <div className="flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-red-400 flex-shrink-0" />
+            <AlertTriangle className="w-5 h-5 text-[#A63D2A] flex-shrink-0" />
             <span>{error}. Please check Laptop1 service status.</span>
           </div>
           <button
             onClick={fetchSnapshot}
-            className="px-3 py-1 bg-red-900/50 hover:bg-red-800/50 border border-red-700/50 rounded text-xs text-red-200 font-medium transition-colors"
+            className="px-3 py-1 bg-red-900/50 hover:bg-red-800/50 border border-red-700/50 rounded text-xs text-[#A63D2A] font-medium transition-colors"
           >
             Retry Connection
           </button>
@@ -267,8 +342,8 @@ export function InfrastructureMonitoring() {
         <div className="bg-emerald-950/20 border border-emerald-900/50 p-4 rounded-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-emerald-400 font-medium">Healthy</p>
-              <p className="text-3xl font-bold text-emerald-300 mt-1">{healthyCount}</p>
+              <p className="text-sm text-[#2F7F5F] font-medium">Healthy</p>
+              <p className="text-3xl font-bold text-[#2F7F5F] mt-1">{healthyCount}</p>
             </div>
             <CheckCircle2 className="w-8 h-8 text-emerald-500 opacity-50" />
           </div>
@@ -287,18 +362,18 @@ export function InfrastructureMonitoring() {
         <div className="bg-red-950/20 border border-red-900/50 p-4 rounded-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-red-400 font-medium">Critical</p>
-              <p className="text-3xl font-bold text-red-300 mt-1">{criticalCount}</p>
+              <p className="text-sm text-[#A63D2A] font-medium">Critical</p>
+              <p className="text-3xl font-bold text-[#A63D2A] mt-1">{criticalCount}</p>
             </div>
             <AlertTriangle className="w-8 h-8 text-red-500 opacity-50 animate-pulse" />
           </div>
         </div>
 
-        <div className="bg-zinc-900 border border-zinc-800 p-4 rounded-lg">
+        <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-4 rounded-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-zinc-400 font-medium">Unknown</p>
-              <p className="text-3xl font-bold text-zinc-400 mt-1">{unknownCount}</p>
+              <p className="text-sm text-[var(--ink-2)] font-medium">Unknown</p>
+              <p className="text-3xl font-bold text-[var(--ink-2)] mt-1">{unknownCount}</p>
             </div>
             <Activity className="w-8 h-8 text-zinc-500 opacity-50" />
           </div>
@@ -313,8 +388,8 @@ export function InfrastructureMonitoring() {
             onClick={() => setFilter(st)}
             className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               filter === st
-                ? 'bg-cyan-500/20 border border-cyan-500/50 text-cyan-400'
-                : 'bg-zinc-800 border border-zinc-700 text-zinc-300 hover:border-zinc-600'
+                ? 'bg-[var(--cobalt-bg)] border border-[var(--cobalt)] text-[var(--cobalt)]'
+                : 'bg-[var(--surface-1)] border border-[var(--line-1)] text-[var(--ink-2)] hover:border-zinc-600'
             }`}
           >
             {st.charAt(0).toUpperCase() + st.slice(1)}
@@ -325,9 +400,9 @@ export function InfrastructureMonitoring() {
       {/* Main Content */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Service List */}
-        <div className="lg:col-span-1 bg-zinc-900 border border-zinc-800 rounded-lg overflow-hidden flex flex-col h-[600px]">
-          <div className="p-4 border-b border-zinc-800 bg-zinc-800/50 flex items-center justify-between">
-            <h2 className="font-semibold text-zinc-100">Services ({filtered.length})</h2>
+        <div className="lg:col-span-1 bg-[var(--surface-1)] border border-[var(--line-1)] rounded-lg overflow-hidden flex flex-col h-[600px]">
+          <div className="p-4 border-b border-[var(--line-1)] bg-[var(--surface-1)] flex items-center justify-between">
+            <h2 className="font-semibold text-[var(--ink-1)]">Services ({filtered.length})</h2>
             {snapshotMeta.connected && (
               <span className="text-xs text-zinc-500 font-mono">LIVE SNAPSHOT</span>
             )}
@@ -342,23 +417,23 @@ export function InfrastructureMonitoring() {
                 <button
                   key={service.id}
                   onClick={() => setSelectedService(service)}
-                  className={`w-full text-left p-4 border-b border-zinc-800 transition-colors hover:bg-zinc-800/50 ${
-                    selectedService?.id === service.id ? 'bg-zinc-800 border-l-2 border-l-cyan-500' : ''
+                  className={`w-full text-left p-4 border-b border-[var(--line-1)] transition-colors hover:bg-[var(--surface-1)] ${
+                    selectedService?.id === service.id ? 'bg-[var(--surface-1)] border-l-2 border-l-cyan-500' : ''
                   }`}
                 >
                   <div className="flex items-start gap-3">
                     {getServiceIcon(service.type)}
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-zinc-100">{service.name}</p>
+                      <p className="text-sm font-medium text-[var(--ink-1)]">{service.name}</p>
                       <p className="text-xs text-zinc-500 mt-1 font-mono">
                         Replicas: {service.replicas !== null ? service.replicas : '—'} • Region: {service.region !== null ? service.region : '—'}
                       </p>
                       <div className="flex gap-3 mt-2">
                         <span className="text-xs text-zinc-500 font-mono">
-                          CPU: <span className="text-zinc-300">{service.cpu !== null ? `${Math.round(service.cpu)}%` : '—'}</span>
+                          CPU: <span className="text-[var(--ink-2)]">{service.cpu !== null ? `${Math.round(service.cpu)}%` : '—'}</span>
                         </span>
                         <span className="text-xs text-zinc-500 font-mono">
-                          Mem: <span className="text-zinc-300">{service.memory !== null ? `${Math.round(service.memory)}%` : '—'}</span>
+                          Mem: <span className="text-[var(--ink-2)]">{service.memory !== null ? `${Math.round(service.memory)}%` : '—'}</span>
                         </span>
                       </div>
                     </div>
@@ -375,12 +450,12 @@ export function InfrastructureMonitoring() {
           {selectedService ? (
             <div className="space-y-4">
               {/* Service Header */}
-              <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
+              <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-5 rounded-lg">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-start gap-3">
                     {getServiceIcon(selectedService.type)}
                     <div>
-                      <h2 className="text-2xl font-bold text-zinc-100">
+                      <h2 className="text-2xl font-bold text-[var(--ink-1)]">
                         {selectedService.name}
                       </h2>
                       <p className="text-sm text-zinc-500 mt-1 font-mono">
@@ -393,16 +468,16 @@ export function InfrastructureMonitoring() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3 text-sm border-t border-zinc-800 pt-3 mt-3">
+                <div className="grid grid-cols-2 gap-3 text-sm border-t border-[var(--line-1)] pt-3 mt-3">
                   <div>
                     <p className="text-zinc-500 text-xs">Replicas</p>
-                    <p className="text-zinc-300 font-mono text-base mt-0.5">
+                    <p className="text-[var(--ink-2)] font-mono text-base mt-0.5">
                       {selectedService.replicas !== null ? selectedService.replicas : '—'}
                     </p>
                   </div>
                   <div>
                     <p className="text-zinc-500 text-xs">Uptime</p>
-                    <p className="text-zinc-300 font-mono text-base mt-0.5">
+                    <p className="text-[var(--ink-2)] font-mono text-base mt-0.5">
                       {selectedService.uptime !== null ? selectedService.uptime : '—'}
                     </p>
                   </div>
@@ -410,14 +485,14 @@ export function InfrastructureMonitoring() {
               </div>
 
               {/* Performance Metrics */}
-              <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
-                <h3 className="text-lg font-semibold text-zinc-100 mb-4">Performance Metrics</h3>
+              <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-5 rounded-lg">
+                <h3 className="text-lg font-semibold text-[var(--ink-1)] mb-4">Performance Metrics</h3>
                 <div className="grid grid-cols-2 gap-4">
                   {/* CPU Usage */}
                   <div>
-                    <p className="text-sm text-zinc-400 mb-2">CPU Usage</p>
+                    <p className="text-sm text-[var(--ink-2)] mb-2">CPU Usage</p>
                     <div className="mb-2">
-                      <div className="w-full bg-zinc-800 rounded-full h-2 overflow-hidden">
+                      <div className="w-full bg-[var(--surface-1)] rounded-full h-2 overflow-hidden">
                         {selectedService.cpu !== null ? (
                           <div
                             className={`h-full ${
@@ -434,16 +509,16 @@ export function InfrastructureMonitoring() {
                         )}
                       </div>
                     </div>
-                    <p className="text-2xl font-bold text-zinc-100 font-mono">
+                    <p className="text-2xl font-bold text-[var(--ink-1)] font-mono">
                       {selectedService.cpu !== null ? `${Math.round(selectedService.cpu)}%` : 'UNAVAILABLE'}
                     </p>
                   </div>
 
                   {/* Memory Usage */}
                   <div>
-                    <p className="text-sm text-zinc-400 mb-2">Memory Usage</p>
+                    <p className="text-sm text-[var(--ink-2)] mb-2">Memory Usage</p>
                     <div className="mb-2">
-                      <div className="w-full bg-zinc-800 rounded-full h-2 overflow-hidden">
+                      <div className="w-full bg-[var(--surface-1)] rounded-full h-2 overflow-hidden">
                         {selectedService.memory !== null ? (
                           <div
                             className={`h-full ${
@@ -460,40 +535,61 @@ export function InfrastructureMonitoring() {
                         )}
                       </div>
                     </div>
-                    <p className="text-2xl font-bold text-zinc-100 font-mono">
+                    <p className="text-2xl font-bold text-[var(--ink-1)] font-mono">
                       {selectedService.memory !== null ? `${Math.round(selectedService.memory)}%` : 'UNAVAILABLE'}
                     </p>
                   </div>
 
                   {/* Latency */}
                   <div>
-                    <p className="text-sm text-zinc-400">P99 Latency</p>
-                    <p className="text-2xl font-bold text-zinc-400 font-mono">
-                      {selectedService.latency !== null ? selectedService.latency : 'UNAVAILABLE'}
+                    <p className="text-sm text-[var(--ink-2)]">P95 Latency (1m)</p>
+                    <p className="text-2xl font-bold text-[var(--ink-1)] font-mono">
+                      {selectedService.latency !== null ? selectedService.latency : 'no data'}
                     </p>
                   </div>
 
                   {/* Error Rate */}
                   <div>
-                    <p className="text-sm text-zinc-400">Error Rate</p>
-                    <p className="text-2xl font-bold text-zinc-400 font-mono">
-                      {selectedService.errorRate !== null ? selectedService.errorRate : 'UNAVAILABLE'}
+                    <p className="text-sm text-[var(--ink-2)]">5xx Error Rate (1m)</p>
+                    <p className="text-2xl font-bold text-[var(--ink-1)] font-mono">
+                      {selectedService.errorRate !== null ? selectedService.errorRate : 'no data'}
                     </p>
                   </div>
+
+                  {/* Restarts & Actuator */}
+                  <div>
+                    <p className="text-sm text-[var(--ink-2)]">Restarts</p>
+                    <p className="text-lg font-bold text-[var(--ink-1)] font-mono">
+                      {selectedService.restarts !== null && selectedService.restarts !== undefined ? selectedService.restarts : 'no data'}
+                    </p>
+                  </div>
+
+                  <div>
+                    <p className="text-sm text-[var(--ink-2)]">Actuator Health</p>
+                    <p className="text-lg font-bold text-[var(--ink-1)] font-mono">
+                      {selectedService.actuatorStatus ? `${selectedService.actuatorStatus} (${selectedService.probeLatencyMs ?? '?'}ms)` : 'no data'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 10-minute CPU Sparkline */}
+                <div className="mt-4 pt-3 border-t border-[var(--line-1)]">
+                  <p className="text-xs text-[var(--ink-2)] mb-2">CPU Trend (10m backend buffer)</p>
+                  <CpuSparkline points={selectedService.history || []} />
                 </div>
               </div>
 
               {/* Traffic Metrics */}
-              <div className="bg-zinc-900 border border-zinc-800 p-5 rounded-lg">
-                <h3 className="text-lg font-semibold text-zinc-100 mb-4">Traffic</h3>
+              <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-5 rounded-lg">
+                <h3 className="text-lg font-semibold text-[var(--ink-1)] mb-4">Traffic</h3>
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <p className="text-sm text-zinc-400">Requests / Second</p>
-                    <p className="text-lg font-bold text-zinc-400 font-mono">
+                    <p className="text-sm text-[var(--ink-2)]">Requests / Second</p>
+                    <p className="text-lg font-bold text-[var(--ink-2)] font-mono">
                       {selectedService.requestsPerSec !== null ? selectedService.requestsPerSec.toLocaleString() : 'UNAVAILABLE'}
                     </p>
                   </div>
-                  <div className="w-full bg-zinc-800 rounded-full h-2 overflow-hidden">
+                  <div className="w-full bg-[var(--surface-1)] rounded-full h-2 overflow-hidden">
                     <div
                       className="h-full bg-zinc-700/30"
                       style={{ width: selectedService.requestsPerSec !== null ? `${Math.min(100, (selectedService.requestsPerSec / 25000) * 100)}%` : '0%' }}
@@ -503,7 +599,7 @@ export function InfrastructureMonitoring() {
               </div>
             </div>
           ) : (
-            <div className="bg-zinc-900 border border-zinc-800 p-8 rounded-lg text-center text-zinc-500">
+            <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-8 rounded-lg text-center text-zinc-500">
               Select a service to view details
             </div>
           )}

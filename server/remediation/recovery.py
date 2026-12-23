@@ -5,6 +5,7 @@ import asyncio
 import json
 import subprocess
 import time
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
@@ -66,12 +67,23 @@ def verify_infrastructure(
     actuator_ok = True
     if target in SERVICE_ACTUATOR_PORTS:
         actuator_ok = snap.get("actuator_health") == "UP"
+        if prom_client is None and snap.get("probe_latency_s") is None:
+            port = SERVICE_ACTUATOR_PORTS[target]
+            t_probe = time.perf_counter()
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/actuator/health", timeout=6):
+                    pass
+                snap["probe_latency_s"] = round(time.perf_counter() - t_probe, 4)
+            except Exception:
+                snap["probe_latency_s"] = round(time.perf_counter() - t_probe, 4)
 
     prom_5xx = snap.get("http_5xx_rate_1m")
     prom_lat = snap.get("http_avg_latency_s")
+    probe_lat = snap.get("probe_latency_s")
     metrics_breached = bool(
         (prom_5xx is not None and prom_5xx > 0.05)
         or (prom_lat is not None and prom_lat > 1.0)
+        or (probe_lat is not None and probe_lat > 0.8)
     )
 
     if target in SERVICE_ACTUATOR_PORTS:
@@ -106,6 +118,8 @@ def _is_before_degraded(
         if (before_snapshot.get("http_5xx_rate_1m") or 0) > 0.05:
             return True
         if (before_snapshot.get("http_avg_latency_s") or 0) > 1.0:
+            return True
+        if (before_snapshot.get("probe_latency_s") or 0) > 0.8:
             return True
         if before_snapshot.get("up") == 0:
             return True
