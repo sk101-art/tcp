@@ -1,8 +1,8 @@
 """Record the public showcase tape from your real, running Auto-SRE stack.
 
 Prereqs (once):   pip install playwright  &&  python -m playwright install chromium
-Run (stack up):   python scripts/record_showcase.py            # replays golden s1 (no GPU work)
-                  python scripts/record_showcase.py --live f1   # injects a real fault and approves it
+Run (stack up):   python scripts/record_showcase.py             # real fault f1, full story (~10 min)
+                  python scripts/record_showcase.py --replay    # replay golden s1 instead (no GPU)
 
 Drives the real UI at http://localhost:3001/?record=1 through every page, plays an
 incident in Live Theater, asks Copilot the suggested questions, then saves
@@ -25,14 +25,16 @@ PAGES = [
     "Skills", "Learning", "Policies", "Audit", "Settings", "Mission Control",
 ]
 QUESTIONS = [
-    "Why is api-gateway down?",          # the four suggestion chips on the Copilot home
-    "What did the last incident cost?",
-    "Which fixes has Auto-SRE learned?",
-    "Is anything at risk right now?",
     "hi",
-    "Summarize the last run",
+    "Summarize the last run",                # the incident we just caused
+    "Why did the AI choose this fix?",
     "Why only that confidence?",
+    "Was it safe to approve?",
+    "What did the last incident cost?",
     "Show the evidence",
+    "Which fixes has Auto-SRE learned?",     # the four Copilot home suggestion chips
+    "Is anything at risk right now?",
+    "Why is api-gateway down?",
 ]
 
 
@@ -83,72 +85,109 @@ async def nav(page, name: str, seconds: float = 5) -> None:
     await page.wait_for_timeout(int(seconds * 1000))
 
 
-async def main(url: str, live: str | None, theater_seconds: int, ask: bool) -> None:
+async def visit(page, name: str, seconds: float, note: str) -> None:
+    print(f"  -> {name:<18} {note}")
+    await nav(page, name, seconds)
+
+
+async def main(url: str, replay: bool, scenario: str, approve_wait: int, ask: bool) -> None:
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=False)
-        ctx = await browser.new_context(viewport={"width": 1600, "height": 1000}, accept_downloads=True)
+        ctx = await browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
         page = await ctx.new_page()
         await page.goto(f"{url}/?record=1")
         await page.wait_for_timeout(5000)
-        await nav(page, "Mission Control", 6)
-        await nav(page, "Live Theater", 3)
 
-        if live:
-            print(f"Injecting real fault {live} ...")
+        print("ACT 1 - calm before the incident")
+        await visit(page, "Mission Control", 8, "all 7 services healthy, $0/min")
+        await visit(page, "Topology & Infra", 6, "healthy dependency graph")
+        await visit(page, "Fault Lab", 6, "the 10-fault catalogue")
+
+        print("ACT 2 - break production")
+        await visit(page, "Live Theater", 3, "operator console")
+        if replay:
+            await page.evaluate(
+                "fetch('/api/replay/start?speed=1', {method:'POST', headers:{'content-type':'application/json'},"
+                " body: JSON.stringify({scenario_id:'s1'})})"
+            )
+        else:
+            # The operator's own button: same path the demo uses (no auto-revert TTL).
             await page.evaluate(
                 "id => fetch(`/api/scenarios/${id}/run`, {method:'POST', headers:{'content-type':'application/json'}, body:'{}'})",
-                live,
+                scenario,
             )
-            # Wait for the policy gate, then approve exactly like an operator would.
+        await page.wait_for_timeout(8000)
+        await visit(page, "Topology & Infra", 10, "order-service turns red, edges degrade")
+        await visit(page, "Impact", 10, "revenue burn per minute, live")
+        await visit(page, "Mission Control", 6, "degraded health + burn")
+
+        print("ACT 3 - the AI investigates (stay on Theater so every debate turn is recorded)")
+        await visit(page, "Live Theater", 2, "debate + shadow sandbox streaming")
+        try:
+            # Skill fast path: a known fix matches. Show the offer, then run the full debate anyway.
+            full = page.get_by_role("button", name="Run full analysis")
+            await full.wait_for(timeout=45_000)
+            print("     skill match offered (fast path) -> choosing full analysis to show the debate")
+            await page.wait_for_timeout(6000)
+            await full.click()
+        except Exception:
+            print("     no skill match offered; debate runs directly")
+        if replay:
+            await page.wait_for_timeout(60_000)
+        else:
             approve = page.get_by_role("button", name="Approve & Execute (A)")
             try:
-                await approve.wait_for(timeout=theater_seconds * 1000)
-                await page.wait_for_timeout(4000)
+                await approve.wait_for(timeout=approve_wait * 1000)
+                print("     policy gate: NEEDS_APPROVAL -> operator approves")
+                await page.wait_for_timeout(8000)  # let the viewer read the decision
                 await approve.click()
-                print("Approved. Waiting for recovery ...")
             except Exception:
-                print("No approval was requested (auto-executed or vetoed).")
-            await page.wait_for_timeout(90_000)
-        else:
-            await page.evaluate(
-                "fetch('/api/replay/start?speed=1', {method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({scenario_id:'s1'})})"
-            )
-            await page.wait_for_timeout(theater_seconds * 1000)
+                print("     no approval requested (auto-executed or vetoed)")
+            print("     waiting for measured recovery ...")
+            await page.wait_for_timeout(100_000)
 
-        for name in PAGES:
-            await nav(page, name)
-
-        # Deep capture: fetch from inside the page so the recorder stores every response a
-        # visitor could reach by clicking (knowledge L1 -> L2 -> L3, incident detail/evidence,
-        # skill pages, about). Real responses only; nothing is synthesised.
-        print("Capturing knowledge pages, incidents and skills ...")
-        counts = await page.evaluate(CRAWL_JS)
-        print(f"  captured: {counts}")
-        await nav(page, "Impact", 3)
+        print("ACT 4 - aftermath: every page now reflects this incident")
+        await visit(page, "Impact", 8, "ledger: actual loss vs manual counterfactual, savings")
         try:
             await page.get_by_role("button", name="Run simulation").click(timeout=4000)
             await page.wait_for_timeout(3000)
+            print("     what-if simulation run")
         except Exception:
-            print("  (what-if button not found; skipped)")
-        # Open the first incident and the first knowledge run so their detail views are captured.
-        for name, sel in (("Incidents", "[data-testid^='incident-row'], li button, .cursor-pointer"),
-                          ("Knowledge", "button:has-text('run-')")):
-            await nav(page, name, 3)
-            try:
-                await page.locator(sel).first.click(timeout=3000)
-                await page.wait_for_timeout(3000)
-            except Exception:
-                pass
+            pass
+        await visit(page, "Topology & Infra", 6, "green again")
+        await visit(page, "Mission Control", 6, "new incident in history")
+        await visit(page, "Incidents", 4, "lifecycle + evidence")
+        try:
+            await page.locator("main li button, main [role=button], main .cursor-pointer").first.click(timeout=3000)
+            await page.wait_for_timeout(4000)
+        except Exception:
+            pass
+        await visit(page, "Knowledge", 4, "L1 summary -> L2 reasoning -> L3 evidence")
+        try:
+            await page.locator("button:has-text('run-')").first.click(timeout=3000)
+            await page.wait_for_timeout(4000)
+        except Exception:
+            pass
+        for name, note in (("Skills", "approved fixes + match history"), ("Learning", "RL advisor"),
+                           ("Reports", "MTTR + savings trends"), ("Policies", "approval gate & allowlist"),
+                           ("Audit", "every action, who and when"), ("Settings", "models, policy, about")):
+            await visit(page, name, 5, note)
+
+        print("Deep capture of every clickable detail ...")
+        counts = await page.evaluate(CRAWL_JS)
+        print(f"  captured: {counts}")
 
         if ask:
-            await nav(page, "Copilot", 3)
+            print("ACT 5 - ask the Copilot about what just happened")
+            await visit(page, "Copilot", 3, "")
             box = page.locator("textarea, input[type=text]").last
             for q in QUESTIONS:
+                print(f"     Q: {q}")
                 await box.fill(q)
                 await box.press("Enter")
-                await page.wait_for_timeout(9000)  # streaming answers; also spaces out Gemini calls
+                await page.wait_for_timeout(10_000)
 
-        await nav(page, "Live Theater", 8)
+        await visit(page, "Live Theater", 6, "final state")
         async with page.expect_download() as dl:
             await page.get_by_text("Save tape").click()
         OUT.parent.mkdir(parents=True, exist_ok=True)
@@ -163,10 +202,11 @@ async def main(url: str, live: str | None, theater_seconds: int, ask: bool) -> N
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description="Record the end-to-end showcase tape from the live stack.")
     ap.add_argument("--url", default="http://localhost:3001")
-    ap.add_argument("--live", metavar="SCENARIO", help="inject a real fault (e.g. f1) instead of replaying s1")
-    ap.add_argument("--theater-seconds", type=int, default=60)
+    ap.add_argument("--scenario", default="f1", help="fault to inject live (default f1: frozen order-service)")
+    ap.add_argument("--replay", action="store_true", help="replay golden s1 instead of a real fault (no GPU)")
+    ap.add_argument("--approve-wait", type=int, default=420, help="max seconds to wait for the approval prompt")
     ap.add_argument("--no-copilot", action="store_true", help="skip Copilot questions (saves Gemini quota)")
     a = ap.parse_args()
-    asyncio.run(main(a.url, a.live, a.theater_seconds, not a.no_copilot))
+    asyncio.run(main(a.url, a.replay, a.scenario, a.approve_wait, not a.no_copilot))
