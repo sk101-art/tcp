@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List
 
+import pytest
 import yaml
 
 from server.knowledge.embed import EmbeddingEngine
@@ -114,6 +115,7 @@ def test_k4_bm25_fallback_and_eval_set(tmp_path: Path, monkeypatch) -> None:
     assert messy_metrics["recall_at_5"] >= 0.80, f"Messy Recall@5={messy_metrics['recall_at_5']:.3f} < 0.80"
 
 
+@pytest.mark.skipif(not __import__("importlib").util.find_spec("sentence_transformers"), reason="needs sentence-transformers and the all-MiniLM-L6-v2 model download")
 def test_k4_vector_active_eval_set(tmp_path: Path, monkeypatch) -> None:
     from server.knowledge.embed import index_store_embeddings
 

@@ -1,0 +1,19 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request: { branches: [main] }
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { submodules: true }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11" }
+      - run: pip install -r requirements.txt
+      - name: Tests (no Docker/NATS/Ollama needed)
+        run: python -m pytest tests/ -m "not runtime" --ignore=tests/integration/test_controller.py -q
+      - name: Scorecard matches recordings
+        run: |
+          python analysis/score_recordings.py > /dev/null
+          git diff --exit-code results/recorded_runs.json results/RECORDED_RUNS.md

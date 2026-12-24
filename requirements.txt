@@ -1,0 +1,14 @@
+# Control engine, knowledge engine and tests (Python 3.11+). Live stack also needs Docker, NATS and Ollama.
+aiohttp==3.14.5
+fastapi==0.128.8
+httpx==0.29.0
+jsonschema==4.26.0
+nats-py==2.17.0
+numpy==2.4.6
+pydantic==2.13.5
+PyYAML==6.0.3
+requests==2.34.2
+uvicorn==0.52.4
+pytest==8.2.1
+# Optional, for vector search (test_k4 skips without it):
+# sentence-transformers

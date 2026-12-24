@@ -1,0 +1,48 @@
+name: Deploy replay demo to GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/screenshots/**"]
+  workflow_dispatch:
+permissions: { contents: write, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Copy real recordings and scorecard into the site
+        run: |
+          mkdir -p site/data/golden
+          cp demo/recordings/golden/*.jsonl site/data/golden/
+          cp results/recorded_runs.json results/gpu_benchmark.json site/data/
+          touch site/.nojekyll
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
+  screenshots:
+    needs: deploy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Capture screenshots of the live demo
+        run: |
+          mkdir -p docs/screenshots /tmp/shot && cd /tmp/shot
+          npm init -y > /dev/null && npm i @playwright/test > /dev/null
+          npx playwright install --with-deps chromium
+          cp $GITHUB_WORKSPACE/scripts/screenshots.mjs .
+          node screenshots.mjs https://sk101-art.github.io/tcp $GITHUB_WORKSPACE/docs/screenshots
+      - name: Commit screenshots if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots
+          git diff --cached --quiet || (git commit -m "Update demo screenshots [skip ci]" && git push)

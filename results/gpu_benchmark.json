@@ -1,0 +1,204 @@
+{
+ "source": "DEMO_NOTES.md \u00a76 (RTX 3050 laptop, 4 GB VRAM), measured 22 Dec 2026",
+ "match_means": "correct target service and correct action class",
+ "rows": [
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "paused order-service",
+   "run": 1,
+   "seconds": 30.02,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 66,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "paused order-service",
+   "run": 2,
+   "seconds": 27.04,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 68,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "paused order-service",
+   "run": 3,
+   "seconds": 23.57,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 67,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "payment-service network_latency",
+   "run": 1,
+   "seconds": 12.09,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "payment-service",
+   "action": "container.restart",
+   "confidence": 68,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "payment-service network_latency",
+   "run": 2,
+   "seconds": 16.17,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "payment-service",
+   "action": "container.restart",
+   "confidence": 68,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "payment-service network_latency",
+   "run": 3,
+   "seconds": 16.39,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "payment-service",
+   "action": "container.restart",
+   "confidence": 68,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "order-service http_exhaust_pool",
+   "run": 1,
+   "seconds": 27.18,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 61,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "order-service http_exhaust_pool",
+   "run": 2,
+   "seconds": 25.14,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 61,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:3b",
+   "scenario": "order-service http_exhaust_pool",
+   "run": 3,
+   "seconds": 21.21,
+   "processor": "qwen2.5:3b=100% GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 60,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "paused order-service",
+   "run": 1,
+   "seconds": 61.18,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 66,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "paused order-service",
+   "run": 2,
+   "seconds": 67.59,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 68,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "paused order-service",
+   "run": 3,
+   "seconds": 46.41,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 68,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "payment-service network_latency",
+   "run": 1,
+   "seconds": 53.45,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "payment-service",
+   "action": "container.restart",
+   "confidence": 68,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "payment-service network_latency",
+   "run": 2,
+   "seconds": 51.46,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "payment-service",
+   "action": "container.restart",
+   "confidence": 67,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "payment-service network_latency",
+   "run": 3,
+   "seconds": 51.38,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "payment-service",
+   "action": "container.restart",
+   "confidence": 66,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "order-service http_exhaust_pool",
+   "run": 1,
+   "seconds": 101.35,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 63,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "order-service http_exhaust_pool",
+   "run": 2,
+   "seconds": 114.0,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 61,
+   "match": true
+  },
+  {
+   "model": "qwen2.5:7b",
+   "scenario": "order-service http_exhaust_pool",
+   "run": 3,
+   "seconds": 118.69,
+   "processor": "qwen2.5:7b=52%/48% CPU/GPU",
+   "target": "order-service",
+   "action": "container.restart",
+   "confidence": 61,
+   "match": true
+  }
+ ]
+}

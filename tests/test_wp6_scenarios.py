@@ -16,7 +16,9 @@ from server.scenario_runner import build_test_case_envelope, get_scenario, load_
 def test_scenarios_yaml_contains_s1_s2_s3():
     scenarios = load_scenarios()
     by_id = {s["id"]: s for s in scenarios}
-    assert set(by_id.keys()) == {"s1", "s2", "s3"}
+    # Fault Lab grew from s1-s3 to s1-s3 + f1-f10; the original three must still be present and unchanged.
+    assert {"s1", "s2", "s3"} <= set(by_id.keys())
+    assert {f"f{i}" for i in range(1, 11)} <= set(by_id.keys())
     assert by_id["s1"]["fault"] == "pause_container"
     assert by_id["s1"]["target"] == "order-service"
     assert by_id["s2"]["fault"] == "pause_container"
@@ -46,7 +48,7 @@ def test_http_endpoints_scenarios_audit_policy_rl_and_recover_all():
             res_s = await client.get("/api/scenarios")
             assert res_s.status == 200
             body_s = await res_s.json()
-            assert [s["id"] for s in body_s["scenarios"]] == ["s1", "s2", "s3"]
+            assert [s["id"] for s in body_s["scenarios"]][:3] == ["s1", "s2", "s3"]
 
             res_p = await client.get("/api/policy")
             assert res_p.status == 200

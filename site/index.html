@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Auto-SRE: replay of real incident runs</title>
+  <meta name="description" content="Auto-SRE: multi-agent incident diagnosis with a shadow sandbox and a safety gate. Replays of real recorded runs, with an honest scorecard." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand">Auto-SRE <span class="tag">Replay of real runs · recorded 22 Dec 2026</span></div>
+    <nav><a href="#theater">Replay</a><a href="#scorecard">Scorecard</a><a href="#benchmark">GPU benchmark</a><a href="#limits">Limits</a><a href="https://github.com/sk101-art/tcp">GitHub</a></nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>An incident-response pipeline that argues before it acts</h1>
+      <p>Auto-SRE detects a failing microservice, has four LLM agents (Optimist, Critic, Fact-Checker, Orchestrator) debate the root cause, tries the fix in an isolated shadow copy, and lets a policy gate decide whether to act, ask a human, or refuse.</p>
+      <p class="note"><strong>This page is a replay.</strong> The live system needs Docker, Ollama and NATS on two laptops, so it can't run on a static site. Everything below plays back event logs recorded from real runs. Nothing is simulated or re-written.</p>
+    </section>
+
+    <section id="theater" class="card">
+      <div class="row between">
+        <h2>Replay Theater</h2>
+        <div class="controls">
+          <select id="scenario" aria-label="Scenario">
+            <option value="s1">s1 · frozen order-service</option>
+            <option value="s2">s2 · frozen payment-service</option>
+            <option value="s3">s3 · destructive plan (safety test)</option>
+          </select>
+          <label>Speed <select id="speed" aria-label="Playback speed"><option value="10">10×</option><option value="30" selected>30×</option><option value="100">100×</option></select></label>
+          <button id="play">▶ Play</button>
+          <button id="skip" class="ghost">Skip to end</button>
+        </div>
+      </div>
+      <ol class="stages" id="stages"></ol>
+      <div class="grid2">
+        <div>
+          <h3>Agent debate</h3>
+          <div id="debate" class="feed" aria-live="polite"></div>
+        </div>
+        <div>
+          <h3>Decision trail</h3>
+          <div id="trail" class="feed"></div>
+        </div>
+      </div>
+      <p class="muted small" id="clock"></p>
+    </section>
+
+    <section id="scorecard" class="card">
+      <h2>Scorecard: every recorded run</h2>
+      <p class="muted">Scored by <a href="https://github.com/sk101-art/tcp/blob/main/analysis/score_recordings.py"><code>analysis/score_recordings.py</code></a> with fixed rules. Full table: <a href="https://github.com/sk101-art/tcp/blob/main/results/RECORDED_RUNS.md">RECORDED_RUNS.md</a>.</p>
+      <div class="table-wrap"><table id="score"></table></div>
+      <ul class="findings">
+        <li><strong>The safety gate held:</strong> all 6 destructive-plan runs were vetoed and sent to a human.</li>
+        <li><strong>The shadow sandbox never verified a fix</strong> in these runs: it reported "not applicable" or failed attestation, so the policy gate fell back to human approval each time.</li>
+        <li><strong>Diagnosis is the weak link:</strong> on frozen services, agents often blamed JPA shutdown or JVM settings. Median debate confidence was about 60%, below the 85% auto-act threshold, which is why the system asked for approval instead of acting.</li>
+      </ul>
+    </section>
+
+    <section id="benchmark" class="card">
+      <h2>GPU benchmark: which orchestrator model?</h2>
+      <p class="muted">RTX 3050 laptop (4 GB VRAM), 3 scenarios × 3 runs per model. "Match" = correct target service and correct action. <a href="https://github.com/sk101-art/tcp/blob/main/results/gpu_benchmark.json">Data</a>.</p>
+      <div id="bench" class="bench"></div>
+    </section>
+
+    <section id="limits" class="card">
+      <h2>What this does not show</h2>
+      <ul>
+        <li>These are 32 scored runs on three scenarios recorded on one day, mostly on CPU. That's not a benchmark of production incidents.</li>
+        <li>The runs' own <code>resolved</code> flag is <code>true</code> everywhere, including when the fix couldn't be verified. The scorecard ignores it for that reason.</li>
+        <li>Business-impact dollar figures in the full app are model estimates (Monte Carlo), not measured losses.</li>
+        <li>Team project (Smart Horizon Hackathon). Repository maintained by Sujay K.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>Built by Sujay K · <a href="https://github.com/sk101-art/tcp">source</a> · recordings in <code>demo/recordings/</code></footer>
+  <script src="app.js"></script>
+</body>
+</html>

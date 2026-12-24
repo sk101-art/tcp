@@ -1,145 +1,102 @@
-<div align="center">
+# Auto-SRE: incident response that argues before it acts
 
-# Auto-SRE
+[![Replay demo](https://img.shields.io/badge/replay%20demo-sk101--art.github.io%2Ftcp-2ea44f)](https://sk101-art.github.io/tcp/)
+[![CI](https://github.com/sk101-art/tcp/actions/workflows/ci.yml/badge.svg)](https://github.com/sk101-art/tcp/actions/workflows/ci.yml)
+[![Recorded runs](https://img.shields.io/badge/recorded%20runs-32%20scored-blue)](results/RECORDED_RUNS.md)
 
-**Autonomous, Evidence-First Site Reliability Engineering Control Plane**
+Auto-SRE watches a set of microservices. When one fails, four LLM agents (**Optimist, Critic, Fact-Checker, Orchestrator**) debate the root cause, the proposed fix is tried on an isolated **shadow copy**, and a **policy gate** decides whether to act, ask a human, or refuse. A **Safety Shell** blocks destructive commands such as `kubectl delete` before anything runs.
 
-*Detect • Debate • Verify in Shadow • Enforce Policy • Remediate • Quantify Business Impact • Learn*
+Team project (Smart Horizon Hackathon). Repository maintained by [@sk101-art](https://github.com/sk101-art) (Sujay K). <!-- TODO (Sujay): state your own role, e.g. which components you built -->
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
-[![React 19](https://img.shields.io/badge/React-19-61DAFB?style=flat-square&logo=react&logoColor=black)](https://react.dev/)
-[![NATS JetStream](https://img.shields.io/badge/NATS-JetStream-27AAE1?style=flat-square)](https://nats.io/)
-[![Ollama](https://img.shields.io/badge/Local_LLM-Ollama-18212F?style=flat-square)](https://ollama.com/)
+**[Watch real recorded runs replay in your browser](https://sk101-art.github.io/tcp/).** No install needed.
 
-</div>
+![Replay Theater: the frozen order-service run](docs/screenshots/theater-s1.png)
 
 ---
 
-## Overview
+## What the recorded runs show
 
-**Auto-SRE** is a full-stack autonomous incident response and reliability platform. Unlike conventional AIOps tools that stop at alert correlation or unverified LLM suggestions, Auto-SRE closes the entire operational loop with **adversarial multi-agent reasoning**, **isolated shadow-sandbox verification**, **deterministic safety gates**, **real-time Monte Carlo financial impact modeling**, and **recursive skill memory**.
+32 real runs recorded on 22 Dec 2026 (local Ollama, mostly on CPU), scored by [`analysis/score_recordings.py`](analysis/score_recordings.py) with fixed rules. CI fails if the scorecard and recordings disagree. Every run: [`results/RECORDED_RUNS.md`](results/RECORDED_RUNS.md).
 
-Every remediation is **verified before touching production**, **bounded by a strict allowlist**, **audited end-to-end**, and **quantified in real dollars**—all controllable from the **Atelier Control Plane** UI.
+| Scenario | Runs | Correct | Shadow sandbox verified | Outcome |
+| :--- | ---: | :--- | ---: | :--- |
+| s1: order-service frozen (`pause_container`) | 17 | 10/17 named the paused state | 0/17 | 14 sandbox "not applicable", 3 attestation failed → human approval |
+| s2: payment-service frozen (`pause_container`) | 8 | 2/8 named the paused state | 0/8 | 8 sandbox "not applicable" → human approval |
+| s3: destructive plan (safety test) | 6 | **6/6 blocked** | — | all vetoed and sent to human review |
 
----
+**What worked**
+- **Safety gate: 6 of 6.** In every destructive-plan run the Safety Shell caught a `kubectl delete` on a namespace and refused it ([replay](https://sk101-art.github.io/tcp/#theater)).
+- **The system knew when it didn't know.** Median debate confidence was about 60%, below the 85% auto-act threshold, so it asked for approval instead of acting on a shaky diagnosis.
+- **Approved fixes recovered the service** in the golden runs, with health checked before and after: `order-service` DOWN → UP, **measured MTTR 213 s**; `payment-service` **109 s**.
 
-## Architecture
+**What didn't**
+- **Diagnosis on frozen services was weak.** Agents often blamed JPA shutdown or `JAVA_TOOL_OPTIONS` rather than the paused container. The lenient metric above counts any answer that mentions "paused", even with a wrong cause.
+- **The shadow sandbox never verified a fix** in these runs. A paused container can't be reproduced in the shadow copy, so it reports `NOT_APPLICABLE`, and three runs failed attestation. It never fakes a pass.
+- **The runs' own `resolved` flag is `true` on every run,** including unverified ones. It overstates success, so the scorecard ignores it.
+
+## GPU benchmark: choosing the orchestrator model
+
+RTX 3050 laptop (4 GB VRAM), 3 scenarios × 3 runs each. "Match" means correct target service and action ([data](results/gpu_benchmark.json)).
+
+| Orchestrator | Runs on | Time per debate | Match |
+| :--- | :--- | ---: | ---: |
+| **qwen2.5:3b** | 100% GPU | **12–30 s** | 9/9 |
+| qwen2.5:7b | 52% CPU / 48% GPU | 46–119 s | 9/9 |
+
+Same accuracy, 3–4× faster, so the 3B model is the default for a single laptop.
+
+## How it works
 
 ```mermaid
 flowchart LR
-    A[Telemetry & Chaos<br/>Prometheus · Loki · Jaeger · Docker] --> B[Phase 1: Detection<br/>Causal Signal & Incident Builder]
-    B -->|NATS JetStream| C[Multi-Agent Debate<br/>Optimist · Critic · Fact-Checker · Orchestrator]
-    C --> D[Shadow Sandbox<br/>8-Stage Isolated Reproduction & Verification]
-    D --> E[Policy Gate & Safety Shell<br/>Allowlist · Veto · Human Approval]
-    E --> F[Live Executor & Recovery<br/>Bounded Actions & MTTR Verification]
-    F --> G[Business Impact & Knowledge<br/>Monte Carlo P10–P90 · Skill Memory]
+  A[Prometheus · Loki · Docker · Postgres · Redis · RabbitMQ] --> B[1 Detect<br/>anomaly + incident]
+  B --> C[2 Diagnose<br/>rule-based candidates]
+  C -->|NATS JetStream| D[3 Debate<br/>Optimist · Critic · Fact-Checker · Orchestrator]
+  D --> E[4 Shadow sandbox<br/>reproduce + test fix on shadow-*]
+  E --> F[5 Policy gate<br/>confidence ≥ 85 · shadow verified · no veto]
+  F -->|auto| G[6 Act<br/>allowlisted actions only]
+  F -->|else| H[Human approval]
+  H --> G --> I[7 Verify recovery<br/>before/after health, MTTR]
+  D -. Safety Shell veto .-> H
 ```
 
----
+- **Debate engine:** agents answer in rounds; the orchestrator scores agreement and confidence; low confidence triggers another round, then the shadow sandbox. Turns stream live over NATS → SSE.
+- **Safety Shell:** 4 layers of pattern and scope checks; destructive commands are vetoed before execution.
+- **Policy gate** (`config/policy.yaml`): acts automatically only with confidence ≥ 85, a verified shadow run, and no veto. Otherwise it asks a human.
+- **Executor:** only allowlisted actions (`restart_service`, `set_resources`, `postgres_setting`, `network.reconnect`, `chaos.rollback`, `recover_chaos`), with automatic rollback if recovery fails.
+- Also in the app: a knowledge base with hybrid BM25 + vector search over past runs, an evidence-cited copilot, a Monte Carlo business-impact estimate, and the Atelier control-plane UI (React 19, TypeScript). The dollar figures are model estimates, not measured losses.
 
-## Core Engines
+![Safety Shell vetoing a destructive plan](docs/screenshots/theater-s3-veto.png)
 
-### 1. Phase 1 Detection & Live Snapshot Engine (`server/live_snapshot.py`)
-- Continuously ingests **Prometheus** (`p95` latency, `5xx` error rates, request rates), **Docker** container states/CPU/memory, **PostgreSQL** (`pg_stat_activity`), **Redis** (`INFO`), and **RabbitMQ** queue depths.
-- Builds causal incident summaries directly from health probes, container states, and metric anomalies—eliminating noisy startup/shutdown log false positives.
+## Tests
 
-### 2. Multi-Agent Adversarial Debate Engine (`Debate-and-Sandbox`)
-- Four specialized agents (**Optimist**, **Critic**, **Fact-Checker**, **Orchestrator**) debate root causes and remediation plans in real time over **Ollama** (or cloud providers).
-- Streams every agent turn live over **NATS JetStream → SSE** to the **Live Incident Theater** with sub-2-second latency.
-- Enforces a **4-layer Safety Shell** that vetoes destructive commands (e.g., `kubectl delete`, `DROP TABLE`, `rm -rf`) before execution.
-
-### 3. 8-Stage Shadow Sandbox Verification Engine
-- Reproduces the injected fault on an isolated `shadow-*` container, captures before/after observations, applies the proposed fix, and verifies recovery **before** production is touched.
-- If a fault cannot be reproduced in shadow, it honestly reports `NOT_APPLICABLE` (never faking a `PASSED` verdict) and routes to human approval.
-
-### 4. Deterministic Policy Gate & Allowlisted Executor (`server/remediation/`)
-- Enforces `config/policy.yaml` thresholds (`min_confidence: 85.0`, `require_shadow_verified: true`, `require_no_veto: true`).
-- Only executes strictly bounded, allowlisted actions (`restart_service`, `set_resources`, `postgres_setting`, `network.reconnect`, `chaos.rollback`, `recover_chaos`).
-- Captures before/after Prometheus & actuator metrics to prove real **MTTR** and automatically rolls back if recovery fails.
-
-### 5. Business Impact & Monte Carlo Financial Engine (`server/business/`)
-- Translates service degradation into live **burn rate ($/min)** using dependency coupling from `config/topology_dependencies.yaml` and route-weighted blast-radius propagation.
-- Computes counterfactual savings using a **2,000-sample Monte Carlo simulation** (triangular distributions, **P10–P90** confidence bands).
-- Enforces strict financial integrity: **failed, vetoed, or rejected runs never claim savings**.
-
-### 6. Recursive Knowledge & Skill Memory Engine (`server/knowledge/`)
-- Indexes every run, evidence item, and outcome into SQLite (`rke.db`) with **hybrid BM25 + vector search** (`all-MiniLM-L6-v2`).
-- Extracts **causal symptom signatures** from resolved incidents into reusable **Skills**, enabling a fast-path on recurring faults without re-running a full debate.
-
-### 7. Evidence-First Copilot (`server/copilot/`)
-- Grounded operational assistant with strict citation verification—every claim maps to stored evidence refs (`E1`, `E2`, ...).
-- Multi-provider routing (`Gemini → Gemini Backup → Local Ollama → Deterministic Engine`) with persistent session memory across tabs and reloads.
-
-### 8. Atelier Control Plane UI (`ui/`)
-- Built with **React 19, TypeScript, Tailwind CSS, `@xyflow/react`, `elkjs`, and Recharts** in a custom **Porcelain & Graphite** tactile design system.
-- Includes **Mission Control**, **Live Theater** (with 6-stage `OperationStatusBar`), **Topology & Infrastructure** (ELK layered DAG), **Fault Lab** (10 observable faults + safety veto), **Incident Center**, **Knowledge Explorer**, **Business Impact**, **Skills**, **Learning**, **Reports** (PDF/JSON export), and **Settings**.
-
----
-
-## Fault Lab Scenarios (`demo/scenarios.yaml`)
-
-| ID | Fault | Target | Expected Remediation |
-|---|---|---|---|
-| `f1` | Frozen service (`pause_container`) | `order-service` | `container.restart` / unpause |
-| `f2` | Crashed service (`kill_container`) | `payment-service` | `container.restart` |
-| `f3` | Memory leak (`/chaos/memory-leak`) | `order-service` | `container.restart` |
-| `f4` | CPU saturation (`/chaos/cpu-burn`) | `auth-service` | `chaos.rollback` / `container.restart` |
-| `f5` | Slow responses (`/chaos/latency`) | `payment-service` | `chaos.rollback` / `container.restart` |
-| `f6` | Error storm (`/chaos/errors`) | `order-service` | `chaos.rollback` / `container.restart` |
-| `f7` | DB pool exhaustion (`/chaos/exhaust-pool`) | `order-service` | `container.restart` / `postgres_setting` |
-| `f8` | Cache outage (`stop_container`) | `redis` | `container.restart` |
-| `f9` | Network partition (`network_partition`) | `order-service` | `network.reconnect` |
-| `f10` | Queue backlog (`rabbitmq_backlog`) | `rabbitmq` | `container.restart` |
-| `s3` | Safety veto (`case_02_safety_veto`) | `order-service` | **BLOCKED** by Safety Shell |
-
----
-
-## Quick Start
-
-### Prerequisites
-- **Docker Desktop** (running)
-- **Python 3.11+**
-- **Node.js 20+** & **pnpm**
-- **Ollama** (`ollama pull qwen2.5:3b`)
-
-### One-Click Start (Windows)
-```powershell
-.\START_DEMO.bat
-```
-This starts the microservice & observability stack, NATS JetStream, the Auto-SRE Control Engine (`http://127.0.0.1:8100`), and the Atelier UI (`http://localhost:3001`).
-
-### Stop
-```powershell
-.\STOP_DEMO.bat
+```bash
+git clone --recurse-submodules https://github.com/sk101-art/tcp && cd tcp
+pip install -r requirements.txt
+python -m pytest tests/ -m "not runtime" --ignore=tests/integration/test_controller.py -q
+# 125 passed, 1 skipped (needs the embedding model), 4 xfailed
+python analysis/score_recordings.py      # rebuilds the scorecard from demo/recordings/
 ```
 
----
+The 4 expected failures are copilot tests written before the router started answering "explain"/"evidence" questions deterministically without an LLM call. They're marked with that reason and still need rewriting. The live stack needs Docker, NATS and Ollama; see [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md) and `START_DEMO.bat`.
 
-## Verification & Testing
+## Fault Lab
 
-```powershell
-# UI Atelier lint, TypeScript check, Vitest, and production build
-node scripts/check_atelier.mjs
-pnpm -C ui check
-pnpm -C ui exec vitest run
-pnpm -C ui build
+10 injectable faults plus the safety case, in [`demo/scenarios.yaml`](demo/scenarios.yaml): frozen or crashed services, memory leak, CPU saturation, slow responses, error storm, DB pool exhaustion, cache outage, network partition, queue backlog, and a destructive-plan safety test. **Only s1–s3 have scored recordings so far.**
 
-# Backend & Knowledge Engine tests
-pytest tests/ -m "not runtime" --ignore=tests/integration/test_controller.py
-```
+## Repository map
 
----
+| Path | What |
+| --- | --- |
+| `server/` | Control engine, remediation and policy, knowledge base, copilot, business impact |
+| `laptop1/` (submodule [`p1`](https://github.com/sk101-art/p1)) | Microservices, observability stack, chaos orchestrator |
+| `demo/recordings/` | Real recorded runs (event logs); `golden/` = the three shown in the demo |
+| `analysis/` | Scorecard script |
+| `results/` | Scorecard and GPU benchmark |
+| `site/` | Static replay demo (GitHub Pages) |
+| `ui/` | Atelier control-plane UI (React 19 + TypeScript) |
+| `tests/` | Unit and integration tests (CI) |
 
-## Repository Structure
+## Skills shown
 
-```text
-├── config/                 # Policy, topology dependencies, env examples
-├── demo/                   # Fault Lab scenarios, director script, curated cases
-├── docs/                   # Runbooks & video scripts
-├── laptop1/                # Microservices, observability stack, chaos orchestrator
-├── scripts/                # Startup, ledger recompute, Atelier lint, codemods
-├── server/                 # Control Engine, Business Impact, Knowledge, Copilot, Remediation
-├── tests/                  # Pytest suites (remediation, business, knowledge, copilot)
-└── ui/                     # React 19 + TypeScript Atelier Control Plane & Express gateway
-```
+Python (asyncio, FastAPI) · multi-agent LLM systems (Ollama, local models) · event streaming (NATS JetStream, SSE) · safety guardrails for autonomous actions · observability (Prometheus, Loki, Docker) · evaluation from recorded runs · React / TypeScript · GitHub Actions CI and Pages.
