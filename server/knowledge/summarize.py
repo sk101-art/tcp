@@ -494,12 +494,14 @@ def refresh_global_pages(store: KnowledgeStore, snapshot: Optional[Dict[str, Any
     )
 
     if snapshot:
-        containers = snapshot.get("containers") or []
+        from server.knowledge.compose import BUSINESS_SERVICES
+        containers = [c for c in (snapshot.get("containers") or [])
+                      if str(c.get("name", "")).lower() in BUSINESS_SERVICES]
         unhealthy = [c["name"] for c in containers if c.get("health") not in ("healthy", "unknown")]
         lay = (
             f"{len(unhealthy)} service(s) need attention: {', '.join(unhealthy)}."
             if unhealthy
-            else f"All {len(containers)} monitored services are healthy."
+            else f"All {len(containers)} business services are healthy."
         )
         dev = "\n".join(
             f"{c.get('name')}: health={c.get('health')} cpu={c.get('cpu_pct')}% mem={c.get('mem_pct')}% actuator={c.get('actuator_status')}"

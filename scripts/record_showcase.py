@@ -36,6 +36,48 @@ QUESTIONS = [
 ]
 
 
+CRAWL_JS = r"""
+async () => {
+  const get = async (u) => { try { const r = await fetch(u); return r.ok ? await r.json() : null; } catch { return null; } };
+  const out = { knowledge_pages: 0, incidents: 0, skills: 0 };
+  // Knowledge: the 8 most recent real (non-replay) runs, walked three levels deep.
+  const runs = ((await get('/api/knowledge/runs?limit=30')) || {}).runs || [];
+  const real = runs.filter(r => !String(r.run_id || '').startsWith('replay-') && r.mode !== 'replay').slice(0, 8);
+  const seen = new Set();
+  const walk = async (id, depth) => {
+    if (!id || seen.has(id) || depth > 3) return;
+    seen.add(id);
+    const pg = await get(`/api/knowledge/page/${encodeURIComponent(id)}`);
+    if (!pg) return;
+    out.knowledge_pages++;
+    const kids = pg.children || pg.links || (pg.page && pg.page.children) || [];
+    for (const k of kids.slice(0, 12)) await walk(k.page_id || k.id || k, depth + 1);
+  };
+  for (const r of real) await walk(`L1:${r.run_id}:overview`, 1);
+  for (const q of ['order-service paused', 'payment latency', 'restart', 'veto']) {
+    await get(`/api/knowledge/search?q=${encodeURIComponent(q)}&depth=2&k=8`);
+  }
+  // Incidents: list + detail + evidence + impact for the first 15.
+  const inc = (await get('/api/incidents?limit=50')) || {};
+  const items = inc.data || inc.incidents || inc.items || [];
+  for (const it of items.slice(0, 15)) {
+    const id = it.incident_id || it.id; if (!id) continue;
+    await get(`/api/incidents/${encodeURIComponent(id)}`);
+    await get(`/api/incidents/${encodeURIComponent(id)}/evidence`);
+    out.incidents++;
+  }
+  // Skills, audit for real runs, and the rest of the static views.
+  const sk = ((await get('/api/skills')) || {}).skills || [];
+  out.skills = sk.length;
+  for (const r of real.slice(0, 5)) await get(`/api/runs/${encodeURIComponent(r.run_id)}/audit`);
+  for (const u of ['/api/about', '/api/rl/summary', '/api/policy', '/api/audit?limit=200', '/api/topology/graph',
+                   '/api/business/runs?limit=50', '/api/business/runs?limit=6', '/api/business/monthly-summary?months=6',
+                   '/api/copilot/status', '/api/settings/policy', '/api/live/snapshot', '/api/system/snapshot']) await get(u);
+  return out;
+}
+"""
+
+
 async def nav(page, name: str, seconds: float = 5) -> None:
     await page.get_by_role("button", name=name, exact=True).first.click()
     await page.wait_for_timeout(int(seconds * 1000))
@@ -75,6 +117,19 @@ async def main(url: str, live: str | None, theater_seconds: int, ask: bool) -> N
 
         for name in PAGES:
             await nav(page, name)
+
+        # Deep capture: fetch from inside the page so the recorder stores every response a
+        # visitor could reach by clicking (knowledge L1 -> L2 -> L3, incident detail/evidence,
+        # skill pages, about). Real responses only; nothing is synthesised.
+        print("Capturing knowledge pages, incidents and skills ...")
+        counts = await page.evaluate(CRAWL_JS)
+        print(f"  captured: {counts}")
+        await nav(page, "Impact", 3)
+        try:
+            await page.get_by_role("button", name="Run simulation").click(timeout=4000)
+            await page.wait_for_timeout(3000)
+        except Exception:
+            print("  (what-if button not found; skipped)")
         # Open the first incident and the first knowledge run so their detail views are captured.
         for name, sel in (("Incidents", "[data-testid^='incident-row'], li button, .cursor-pointer"),
                           ("Knowledge", "button:has-text('run-')")):
