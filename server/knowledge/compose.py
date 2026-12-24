@@ -106,9 +106,10 @@ def explain_confidence(run_record: Optional[Dict[str, Any]]) -> str:
     if not raw_bd:
         return (
             f"The {conf_txt} confidence comes from the multi-agent debate's own scoring before the sandbox ran. "
-            "I don't have the per-component breakdown stored for that older run, so I can't say which part pulled it down; "
-            "generally, weak log grounding or evidence-gate caps hold scores below the 85% auto-execute threshold. "
-            "Newer runs record the full breakdown."
+            "The debate result for this run carries only the final score, not its per-component breakdown, "
+            "so I can't say exactly which part pulled it down. In this system, scores usually stay below the "
+            "85% auto-execute threshold because of weak log grounding or evidence-gate caps, which is why a "
+            "human was asked to approve."
         )
     try:
         bd = json.loads(raw_bd) if isinstance(raw_bd, str) else raw_bd

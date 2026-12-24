@@ -165,6 +165,10 @@ export interface Player {
   tape: Tape;
   clock: () => number;
   restart: () => void;
+  /** Recording time (ms) when the incident run started; 0 if none. */
+  incidentAt: number;
+  /** Move the timeline to just before the incident starts. */
+  seekToIncident: () => void;
   copilotQuestions: string[];
 }
 
@@ -177,8 +181,12 @@ export async function installPlayer(tapeUrl: string): Promise<Player> {
   // Index GETs by exact url and by path; each list is time-ordered.
   const exact = new Map<string, HttpRec[]>();
   const byPath = new Map<string, HttpRec[]>();
+  // A transient error during recording (e.g. one slow poll) shouldn't flash on the public
+  // site: skip error responses for any URL that also has good ones.
+  const okUrls = new Set(tape.http.filter((r) => r.status < 400).map((r) => stripQuery(r.url)));
   for (const r of tape.http) {
     if (r.method !== 'GET') continue;
+    if (r.status >= 400 && okUrls.has(stripQuery(r.url))) continue;
     (exact.get(r.url) || exact.set(r.url, []).get(r.url)!).push(r);
     const p = stripQuery(r.url);
     (byPath.get(p) || byPath.set(p, []).get(p)!).push(r);
@@ -305,9 +313,29 @@ export async function installPlayer(tapeUrl: string): Promise<Player> {
   }
   (window as any).EventSource = TapeES;
 
+  // First moment a real run is active = start of the incident story.
+  const firstRun = tape.http.find((r) => {
+    if (r.url !== '/api/runs/current' && r.url !== '/api/engine/status') return false;
+    try {
+      const d = JSON.parse(r.response);
+      return Boolean(d.run_id) && !['STOPPED', 'IDLE'].includes(String(d.state || '').toUpperCase());
+    } catch {
+      return false;
+    }
+  });
+  // Land just before the first debate turn so a visitor sees the agents start arguing
+  // within seconds (the fault itself is still visible: service red, burn running).
+  const firstTurn = (tape.sse['/api/laptop1/events'] || []).find((f) => f.event === 'phase3.debate.turn');
+  const runStart = firstRun ? firstRun.t : 0;
+  const incidentAt = firstTurn ? Math.max(runStart, firstTurn.t - 12_000) : Math.max(0, runStart - 3000);
+
   return {
     tape,
     clock,
+    incidentAt,
+    seekToIncident: () => {
+      if (clock() < incidentAt || clock() > incidentAt + 30_000) t0 = performance.now() - incidentAt;
+    },
     restart: () => {
       t0 = performance.now();
     },

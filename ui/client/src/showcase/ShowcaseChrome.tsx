@@ -59,25 +59,24 @@ function clickNav(label: string) {
 
 const pillStyle: React.CSSProperties = {
   position: 'fixed',
-  left: '50%',
-  transform: 'translateX(-50%)',
+  right: 18,
   bottom: 18,
   zIndex: 9998,
   display: 'flex',
   alignItems: 'center',
   gap: 10,
-  padding: '8px 10px 8px 14px',
+  padding: '5px 6px 5px 12px',
   borderRadius: 999,
   background: '#FFFFFF',
   border: '1px solid #C2CDD9',
   boxShadow: '0 14px 32px -10px rgba(24,33,47,.28)',
-  font: '500 13px Inter, sans-serif',
+  font: '500 12px Inter, sans-serif',
   color: '#18212F',
 };
 const btn = (primary = false): React.CSSProperties => ({
   border: primary ? '0' : '1px solid #C2CDD9',
   borderRadius: 999,
-  padding: '6px 12px',
+  padding: '5px 10px',
   background: primary ? '#4565C9' : '#fff',
   color: primary ? '#fff' : '#18212F',
   font: '600 12px Inter, sans-serif',
@@ -89,13 +88,22 @@ const Chrome: React.FC<{ player: Player }> = ({ player }) => {
     sessionStorage.getItem('autosre-tour-done') ? null : 0,
   );
   const [t, setT] = useState(0);
+  const [lift, setLift] = useState(false);
   useEffect(() => {
-    const id = window.setInterval(() => setT(player.clock()), 1000);
+    const id = window.setInterval(() => {
+      setT(player.clock());
+      // Copilot page: stay above the chat input.
+      const ta = document.querySelector('main textarea, main input[type=text]') as HTMLElement | null;
+      setLift(Boolean(ta && ta.getBoundingClientRect().bottom > window.innerHeight - 140));
+    }, 500);
     return () => window.clearInterval(id);
   }, [player]);
   useEffect(() => {
-    if (step != null) clickNav(TOUR[step].nav);
-  }, [step]);
+    if (step == null) return;
+    // The incident story starts at the Live Theater step: jump the recording to it.
+    if (TOUR[step].nav === 'Live Theater') player.seekToIncident();
+    clickNav(TOUR[step].nav);
+  }, [step, player]);
 
   const recorded = new Date(player.tape.recorded_at).toLocaleDateString(undefined, {
     day: 'numeric',
@@ -110,18 +118,31 @@ const Chrome: React.FC<{ player: Player }> = ({ player }) => {
 
   return (
     <>
-      <div style={pillStyle} role="status">
+      {step == null && (
+      <div style={{ ...pillStyle, bottom: lift ? 120 : 18 }} role="status">
         <span style={{ color: '#A33A26' }}>●</span>
         <span>
-          Recorded live session · {recorded} · {mmss(t)} / {mmss(Math.max(player.tape.duration_ms, 60000))}
+          <span title={`Recorded on the live stack, ${recorded}`}>Recorded live</span> · {mmss(t)} / {mmss(Math.max(player.tape.duration_ms, 60000))}
         </span>
         <button style={btn()} onClick={() => player.restart()}>
           Replay
         </button>
+        {player.incidentAt > 0 && (
+          <button
+            style={btn()}
+            onClick={() => {
+              player.seekToIncident();
+              clickNav('Live Theater');
+            }}
+          >
+            Jump to incident
+          </button>
+        )}
         <button style={btn(true)} onClick={() => setStep(0)}>
-          Take the tour
+          Tour
         </button>
       </div>
+      )}
 
       {step != null && (
         <div
