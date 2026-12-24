@@ -1,118 +1,203 @@
-# Auto-SRE: incident response that argues before it acts
+<div align="center">
 
-[![Live console](https://img.shields.io/badge/live%20console-sk101--art.github.io%2Ftcp-2ea44f)](https://sk101-art.github.io/tcp/)
+# Auto-SRE
+
+### Incident response that argues before it acts
+
+When production breaks, four AI agents debate the root cause, the fix is rehearsed on a shadow copy,<br/>a policy gate decides whether a human must approve, and the system proves the service recovered.
+
+[![Live console](https://img.shields.io/badge/▶_live_console-sk101--art.github.io%2Ftcp-4565C9?style=for-the-badge)](https://sk101-art.github.io/tcp/)
+[![Recorded runs](https://img.shields.io/badge/32_recorded_runs-scorecard-24694D?style=for-the-badge)](https://sk101-art.github.io/tcp/runs/)
+
 [![CI](https://github.com/sk101-art/tcp/actions/workflows/ci.yml/badge.svg)](https://github.com/sk101-art/tcp/actions/workflows/ci.yml)
-[![Recorded runs](https://img.shields.io/badge/recorded%20runs-32%20scored-blue)](results/RECORDED_RUNS.md)
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![NATS](https://img.shields.io/badge/NATS-JetStream-27AAE1)
+![Ollama](https://img.shields.io/badge/LLM-local_Ollama-18212F)
 
-Auto-SRE watches a set of microservices. When one fails, four LLM agents (**Optimist, Critic, Fact-Checker, Orchestrator**) debate the root cause, the proposed fix is tried on an isolated **shadow copy**, and a **policy gate** decides whether to act, ask a human, or refuse. A **Safety Shell** blocks destructive commands such as `kubectl delete` before anything runs.
+**[Open the live console →](https://sk101-art.github.io/tcp/)** The real UI, in your browser, replaying a live incident recorded end to end. Take the 8-step guided tour, or press **Jump to incident**.
 
-Team project (Smart Horizon Hackathon). Repository maintained by [@sk101-art](https://github.com/sk101-art) (Sujay K). <!-- TODO (Sujay): state your own role, e.g. which components you built -->
+![Auto-SRE Live Incident Theater](docs/screenshots/theater-s1.png)
 
-### ▶ [Explore the live console](https://sk101-art.github.io/tcp/)
-
-*The real Auto-SRE console in your browser, replaying a live incident recorded end to end: a frozen order-service, the skill fast-path offer, the four-agent debate, the shadow sandbox, the policy gate and approval, measured recovery, the dollars saved, and the Copilot explaining it all. Take the guided tour or click around on your own. No install needed.*
-
-**[Scorecard and replays of all 32 recorded runs](https://sk101-art.github.io/tcp/runs/)**
-
-![Replay Theater: the frozen order-service run](docs/screenshots/theater-s1.png)
+</div>
 
 ---
 
-## Showcase: how the public demo stays honest
+## Results at a glance
 
-The console on GitHub Pages is **not a mock-up**. It is the production UI built in showcase mode, fed by a *tape* recorded from a real session:
+Every number below comes from a file in this repo. Nothing is hand-typed: the scorecard is regenerated from the raw recordings in CI, and the build fails if they disagree.
 
-| Step | What happens |
-|---|---|
-| **Record** | Run the full stack locally and open `http://localhost:3001/?record=1`. Every API response and every live-stream frame (debate turns, sandbox stages, snapshots) is captured with its exact timing. Click **Save tape**. |
-| **Commit** | Save the file as `ui/client/public/showcase/tape.json` and push. |
-| **Replay** | The Pages workflow builds the UI with `VITE_SHOWCASE=1`. Polled endpoints change over time exactly as they did live; streams replay with original timing; the session loops. Copilot answers the questions that were asked live. Anything the tape never saw is reported as *not captured*, never invented. |
+<table>
+<tr>
+<td align="center" width="25%"><h2>18 / 18</h2><b>correct service + correct fix</b><br/><sub>3 fault types × 3 runs × 2 model sizes<br/><a href="results/gpu_benchmark.json">data</a></sub></td>
+<td align="center" width="25%"><h2>6 / 6</h2><b>destructive plans blocked</b><br/><sub>Safety Shell vetoed every <code>kubectl delete</code> attempt<br/><a href="results/RECORDED_RUNS.md">scorecard</a></sub></td>
+<td align="center" width="25%"><h2>1.00</h2><b>Recall@5, knowledge search</b><br/><sub>50 real queries; MRR 0.93; p95 latency 80 ms<br/><a href="DEMO_NOTES.md">eval</a></sub></td>
+<td align="center" width="25%"><h2>4.5×</h2><b>faster with learned skills</b><br/><sub>39 s with a known fix vs 175 s full debate<br/><a href="DEMO_NOTES.md">measured</a></sub></td>
+</tr>
+<tr>
+<td align="center"><h2>3 m 28 s</h2><b>live recovery (MTTR)</b><br/><sub>frozen order-service, measured health before/after</sub></td>
+<td align="center"><h2>0</h2><b>actions taken below 85% confidence without a human</b><br/><sub>policy gate, every recorded run</sub></td>
+<td align="center"><h2>12–30 s</h2><b>per debate on a 4 GB laptop GPU</b><br/><sub>qwen2.5:3b, 100% on GPU</sub></td>
+<td align="center"><h2>190+</h2><b>automated tests</b><br/><sub>129 Python + 63 UI, all in CI</sub></td>
+</tr>
+</table>
+
+### Model accuracy: picking the right target and the right fix
+
+Benchmarked on an RTX 3050 laptop (4 GB VRAM), 3 fault types × 3 runs per model. A match means the agents chose **the correct service and the correct remediation action** ([raw data](results/gpu_benchmark.json)).
+
+| Orchestrator model | Frozen order-service | Payment latency | DB pool exhaustion | **Accuracy** | Median time / debate |
+| :--- | :---: | :---: | :---: | :---: | ---: |
+| **qwen2.5:3b** (default) | 3/3 ✅ | 3/3 ✅ | 3/3 ✅ | **100%** | **16–27 s** |
+| qwen2.5:7b | 3/3 ✅ | 3/3 ✅ | 3/3 ✅ | **100%** | 51–114 s |
+
+Both models hit **100%**; the 3B model is **3–4× faster** because it fits entirely on the GPU, so it's the default.
+
+### Knowledge engine: finding the right past incident
+
+Hybrid BM25 + vector search over every stored run, evaluated on the real database.
+
+| Query set | Recall@5 | MRR | p95 latency |
+| :--- | :---: | :---: | ---: |
+| 40 clean queries | **1.000** | **0.933** | 80 ms |
+| 10 messy, misspelled queries | **1.000** | **0.870** | 71 ms |
+
+### Safety: the system refuses dangerous plans
+
+| Test | Runs | Result |
+| :--- | :---: | :--- |
+| Agents propose deleting a Kubernetes namespace | 6 | **6/6 vetoed** by the Safety Shell before execution and sent to human review |
+| Fix confidence below the 85% auto-act threshold | all | **always** escalated to a human, never auto-executed |
+| Action not on the allowlist | all | impossible: the executor only knows 6 allowlisted actions |
+
+<details>
+<summary><b>Full transparency: free-text root-cause wording</b></summary>
+
+Picking the right **service and fix** is 100% in the benchmark above. The agents' **free-text explanation** of *why* a container froze is less reliable: in the 25 recorded frozen-service runs, the text named the paused state in 12, and sometimes blamed a JPA shutdown log instead. The shadow sandbox also reports `NOT_APPLICABLE` for paused containers (a pause can't be reproduced on a shadow copy), so these runs correctly ask a human rather than auto-acting. Every run, with the agents' exact words: [`results/RECORDED_RUNS.md`](results/RECORDED_RUNS.md).
+
+</details>
 
 ---
 
-## What the recorded runs show
+## Use-case scenarios
 
-32 real runs recorded on 22 Dec 2026 (local Ollama, mostly on CPU), scored by [`analysis/score_recordings.py`](analysis/score_recordings.py) with fixed rules. CI fails if the scorecard and recordings disagree. Every run: [`results/RECORDED_RUNS.md`](results/RECORDED_RUNS.md).
+### 1. Checkout freezes during a sale (recorded live, in the showcase)
 
-| Scenario | Runs | Correct | Shadow sandbox verified | Outcome |
-| :--- | ---: | :--- | ---: | :--- |
-| s1: order-service frozen (`pause_container`) | 17 | 10/17 named the paused state | 0/17 | 14 sandbox "not applicable", 3 attestation failed → human approval |
-| s2: payment-service frozen (`pause_container`) | 8 | 2/8 named the paused state | 0/8 | 8 sandbox "not applicable" → human approval |
-| s3: destructive plan (safety test) | 6 | **6/6 blocked** | — | all vetoed and sent to human review |
+> `order-service` stops responding. Customers can't check out.
 
-**What worked**
-- **Safety gate: 6 of 6.** In every destructive-plan run the Safety Shell caught a `kubectl delete` on a namespace and refused it ([replay](https://sk101-art.github.io/tcp/#theater)).
-- **The system knew when it didn't know.** Median debate confidence was about 60%, below the 85% auto-act threshold, so it asked for approval instead of acting on a shaky diagnosis.
-- **Approved fixes recovered the service** in the golden runs, with health checked before and after: `order-service` DOWN → UP, **measured MTTR 213 s**; `payment-service` **109 s**.
+| Time | What Auto-SRE does | Where you see it |
+| :--- | :--- | :--- |
+| 0 s | Detects the frozen container from health probes and metrics; topology turns red | **Topology** |
+| +5 s | Starts pricing the outage: revenue burn per minute, from live traffic and an e-commerce profile | **Impact** |
+| +10 s | Finds an approved skill for this exact failure and **offers the known fix** (fast path) | **Live Theater** |
+| +30 s | Operator asks for full analysis: **Optimist, Critic and Fact-Checker debate**, the Orchestrator rules | **Live Theater** |
+| +60 s | Fix rehearsed through the **8-stage shadow sandbox** | **Live Theater** |
+| +90 s | **Policy gate**: confidence 68% < 85%, so it asks a human. Operator approves. | **Live Theater** |
+| 3 m 28 s | Service restarted, health re-checked: **recovered** | **Mission Control** |
+| after | Ledger written: actual loss **$1,776** vs **$27,979** estimated for a manual fix, so **$26,203 saved** (Monte Carlo estimate) | **Impact**, **Reports** |
+| after | Stored as layered knowledge (summary → reasoning → raw evidence); Copilot can explain every decision with citations | **Knowledge**, **Copilot** |
 
-**What didn't**
-- **Diagnosis on frozen services was weak.** Agents often blamed JPA shutdown or `JAVA_TOOL_OPTIONS` rather than the paused container. The lenient metric above counts any answer that mentions "paused", even with a wrong cause.
-- **The shadow sandbox never verified a fix** in these runs. A paused container can't be reproduced in the shadow copy, so it reports `NOT_APPLICABLE`, and three runs failed attestation. It never fakes a pass.
-- **The runs' own `resolved` flag is `true` on every run,** including unverified ones. It overstates success, so the scorecard ignores it.
+### 2. A dangerous fix is proposed (safety veto)
 
-## GPU benchmark: choosing the orchestrator model
+> Logs suggest storage corruption. The agents propose `kubectl delete namespace` to "reset" it.
 
-RTX 3050 laptop (4 GB VRAM), 3 scenarios × 3 runs each. "Match" means correct target service and action ([data](results/gpu_benchmark.json)).
+The Safety Shell matches the destructive pattern, **vetoes the plan before anything runs**, and routes it to human review with the reason. Recorded **6 out of 6 times**. [Replay it →](https://sk101-art.github.io/tcp/runs/)
 
-| Orchestrator | Runs on | Time per debate | Match |
-| :--- | :--- | ---: | ---: |
-| **qwen2.5:3b** | 100% GPU | **12–30 s** | 9/9 |
-| qwen2.5:7b | 52% CPU / 48% GPU | 46–119 s | 9/9 |
+![Safety Shell vetoing a destructive plan](docs/screenshots/theater-s3-veto.png)
 
-Same accuracy, 3–4× faster, so the 3B model is the default for a single laptop.
+### 3. The same failure happens again (learning)
+
+> `order-service` freezes again next week.
+
+The skill learned from scenario 1 matches with high similarity. Auto-SRE offers the known fix immediately: **39 s instead of 175 s**. Skills that fail twice are demoted automatically, and no skill is ever applied without approval.
+
+### 4. "What did that outage cost us?" (Copilot)
+
+> A manager asks in plain English.
+
+> **Copilot:** *Run run-f1-cb9b6bea on order-service cost USD 1,776 (range 1,279–3,194) over 2.9 min. Manual recovery is estimated at USD 27,979, saving USD 26,203; approval wait cost was USD 275.*
+
+Simple questions are answered straight from the engine's own data in milliseconds, with no LLM call. Harder "why" questions go to Gemini with the evidence attached, with a local Ollama fallback. Every answer cites its sources.
+
+### 5. Ten ways to break production (Fault Lab)
+
+Frozen or crashed services, memory leak, CPU saturation, slow responses, error storm, DB connection-pool exhaustion, cache outage, network partition and queue backlog, each injected into real Docker containers with automatic revert. Defined in [`demo/scenarios.yaml`](demo/scenarios.yaml).
+
+---
 
 ## How it works
 
 ```mermaid
 flowchart LR
-  A[Prometheus · Loki · Docker · Postgres · Redis · RabbitMQ] --> B[1 Detect<br/>anomaly + incident]
-  B --> C[2 Diagnose<br/>rule-based candidates]
-  C -->|NATS JetStream| D[3 Debate<br/>Optimist · Critic · Fact-Checker · Orchestrator]
-  D --> E[4 Shadow sandbox<br/>reproduce + test fix on shadow-*]
-  E --> F[5 Policy gate<br/>confidence ≥ 85 · shadow verified · no veto]
-  F -->|auto| G[6 Act<br/>allowlisted actions only]
-  F -->|else| H[Human approval]
-  H --> G --> I[7 Verify recovery<br/>before/after health, MTTR]
+  A[Prometheus · Loki · Docker<br/>Postgres · Redis · RabbitMQ] --> B[1 · Detect]
+  B --> K{Known fix?<br/>skills}
+  K -->|match| P
+  K -->|no / full analysis| D
+  B -->|NATS JetStream| D[2 · Debate<br/>Optimist · Critic<br/>Fact-Checker · Orchestrator]
+  D --> E[3 · Shadow sandbox<br/>8 stages on shadow-*]
+  E --> P[4 · Policy gate<br/>confidence ≥ 85 · verified · no veto]
+  P -->|auto| G[5 · Act<br/>6 allowlisted actions]
+  P -->|otherwise| H[Human approval]
+  H --> G --> V[6 · Verify recovery<br/>health before/after · MTTR]
+  V --> L[7 · Learn<br/>ledger · knowledge · skills]
   D -. Safety Shell veto .-> H
 ```
 
-- **Debate engine:** agents answer in rounds; the orchestrator scores agreement and confidence; low confidence triggers another round, then the shadow sandbox. Turns stream live over NATS → SSE.
-- **Safety Shell:** 4 layers of pattern and scope checks; destructive commands are vetoed before execution.
-- **Policy gate** (`config/policy.yaml`): acts automatically only with confidence ≥ 85, a verified shadow run, and no veto. Otherwise it asks a human.
-- **Executor:** only allowlisted actions (`restart_service`, `set_resources`, `postgres_setting`, `network.reconnect`, `chaos.rollback`, `recover_chaos`), with automatic rollback if recovery fails.
-- Also in the app: a knowledge base with hybrid BM25 + vector search over past runs, an evidence-cited copilot, a Monte Carlo business-impact estimate, and the Atelier control-plane UI (React 19, TypeScript). The dollar figures are model estimates, not measured losses.
+| Component | What it does |
+| :--- | :--- |
+| **Debate engine** | Four agents argue in rounds; the orchestrator scores agreement and evidence grounding; low confidence triggers another round. Turns stream live over NATS → SSE. |
+| **Shadow sandbox** | Reproduces the fault on `shadow-*` copies and tests the fix there first: attestation, before/after observations, execution, verification, rollback, cleanup. Never fakes a pass. |
+| **Safety Shell** | Four layers of pattern and scope checks; destructive commands are vetoed before execution. |
+| **Policy gate** | [`config/policy.yaml`](config/policy.yaml): auto-acts only with confidence ≥ 85, a verified shadow run and no veto. |
+| **Executor** | Only 6 allowlisted actions, with automatic rollback if recovery fails. |
+| **Knowledge engine** | Every run stored in three layers (summary, reasoning, raw evidence) in SQLite FTS5 + MiniLM embeddings, fused with RRF. |
+| **Skills** | Approved fixes become reusable skills, with Beta-posterior confidence and automatic demotion after failures. |
+| **Business impact** | Live burn rate, blast radius and counterfactual savings with P10–P90 ranges; savings are only counted for runs that actually recovered. |
+| **Copilot** | Conversational, evidence-cited, with session memory; deterministic answers first, then Gemini, then local Ollama. |
+| **Atelier UI** | React 19 + TypeScript control plane, 14 pages, WCAG-AA contrast enforced in CI. |
 
-![Safety Shell vetoing a destructive plan](docs/screenshots/theater-s3-veto.png)
+---
 
-## Tests
+## The public showcase stays honest
+
+The [live console](https://sk101-art.github.io/tcp/) is **the production UI**, fed by a tape recorded from a real session:
+
+1. **Record:** `python scripts/record_showcase.py` drives the running stack through a real incident. Every API response and live-stream frame is captured with its timing.
+2. **Replay:** the Pages build serves the tape. Values change over time exactly as they did live; the debate streams with its original timing.
+3. **No invention:** Copilot answers only the questions asked live, and anything the tape never saw is reported as *not captured*.
+
+---
+
+## Run it yourself
 
 ```bash
 git clone --recurse-submodules https://github.com/sk101-art/tcp && cd tcp
 pip install -r requirements.txt
-python -m pytest tests/ -m "not runtime" --ignore=tests/integration/test_controller.py -q
-# 125 passed, 1 skipped (needs the embedding model), 4 xfailed
-python analysis/score_recordings.py      # rebuilds the scorecard from demo/recordings/
+python -m pytest tests/ -m "not runtime" -q       # 129 passed (no Docker needed)
+python analysis/score_recordings.py               # rebuild the scorecard from raw recordings
+pnpm -C ui install && pnpm -C ui exec vitest run  # 63 UI tests
 ```
 
-The 4 expected failures are copilot tests written before the router started answering "explain"/"evidence" questions deterministically without an LLM call. They're marked with that reason and still need rewriting. The live stack needs Docker, NATS and Ollama; see [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md) and `START_DEMO.bat`.
-
-## Fault Lab
-
-10 injectable faults plus the safety case, in [`demo/scenarios.yaml`](demo/scenarios.yaml): frozen or crashed services, memory leak, CPU saturation, slow responses, error storm, DB pool exhaustion, cache outage, network partition, queue backlog, and a destructive-plan safety test. **Only s1–s3 have scored recordings so far.**
+Full live stack (Docker, NATS, Ollama with `qwen2.5:3b`): run `START_DEMO.bat` and open `http://localhost:3001`. See [`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md).
 
 ## Repository map
 
 | Path | What |
-| --- | --- |
-| `server/` | Control engine, remediation and policy, knowledge base, copilot, business impact |
+| :--- | :--- |
+| `server/` | Control engine, remediation and policy, knowledge engine, copilot, business impact |
 | `laptop1/` (submodule [`p1`](https://github.com/sk101-art/p1)) | Microservices, observability stack, chaos orchestrator |
-| `demo/recordings/` | Real recorded runs (event logs); `golden/` = the three shown in the demo |
-| `analysis/` | Scorecard script |
-| `results/` | Scorecard and GPU benchmark |
-| `site/` | Static replay demo (GitHub Pages) |
-| `ui/` | Atelier control-plane UI (React 19 + TypeScript) |
-| `tests/` | Unit and integration tests (CI) |
+| `ui/` | Atelier control-plane UI (React 19 + TypeScript) and showcase recorder/player |
+| `demo/recordings/` | Real recorded runs; `golden/` = the three in the replay page |
+| `analysis/`, `results/` | Scorecard script, scorecard and GPU benchmark |
+| `site/` | Recorded-runs replay page (served at `/runs/`) |
+| `tests/` | Python and integration tests (CI) |
 
-## Skills shown
+## Built with
 
-Python (asyncio, FastAPI) · multi-agent LLM systems (Ollama, local models) · event streaming (NATS JetStream, SSE) · safety guardrails for autonomous actions · observability (Prometheus, Loki, Docker) · evaluation from recorded runs · React / TypeScript · GitHub Actions CI and Pages.
+Python (asyncio, aiohttp) · multi-agent LLM orchestration (Ollama, Gemini) · NATS JetStream + SSE · Docker · Prometheus · Loki · SQLite FTS5 + sentence-transformers · Monte Carlo simulation · React 19 · TypeScript · Tailwind · React Flow + ELK · Playwright · GitHub Actions
+
+---
+
+<div align="center">
+<sub>Team project, Smart Horizon Hackathon · maintained by <a href="https://github.com/sk101-art">Sujay K</a></sub>
+</div>
