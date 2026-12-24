@@ -43,12 +43,13 @@ jobs:
         env:
           VITE_SHOWCASE: "1"
           VITE_BASE: /${{ github.event.repository.name }}/
-        run: pnpm exec vite build --outDir ../_site
+        run: pnpm exec vite build --outDir "$GITHUB_WORKSPACE/_site" --emptyOutDir
       - name: SPA fallback + no Jekyll
         run: |
-          cp ../_site/index.html ../_site/404.html
-          touch ../_site/.nojekyll
-          rm -rf ../_site/__manus__
+          cp "$GITHUB_WORKSPACE/_site/index.html" "$GITHUB_WORKSPACE/_site/404.html"
+          touch "$GITHUB_WORKSPACE/_site/.nojekyll"
+          rm -rf "$GITHUB_WORKSPACE/_site/__manus__"
+          ls "$GITHUB_WORKSPACE/_site" "$GITHUB_WORKSPACE/_site/showcase"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
