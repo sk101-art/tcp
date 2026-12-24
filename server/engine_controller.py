@@ -150,6 +150,12 @@ class EngineController:
             "demo_mode": "replay" if self.replay_mode else "live",
         }
 
+    def _leave_replay_mode(self) -> None:
+        """A live run after a replay must be recorded as live, not as a replay."""
+        if self.replay_mode and os.environ.get("DEMO_MODE", "live").strip().lower() != "replay":
+            self.replay_mode = False
+            self.event_store.set_replay_mode(False)
+
     async def start_engine(
         self,
         incident_id: str = "order-service_51",
@@ -159,6 +165,8 @@ class EngineController:
         # 1. Reject if already RUNNING or STARTING
         if self.state in (EngineState.RUNNING, EngineState.STARTING):
             raise ValueError(f"Cannot start engine while in state '{self.state}'")
+
+        self._leave_replay_mode()
 
         # 2. Set STARTING state & generate run_id
         self.state = EngineState.STARTING
@@ -795,6 +803,7 @@ class EngineController:
         if scenario.get("mode") == "live" and not self.event_store.is_heartbeat_fresh(15.0):
             logger.warning("Starting live scenario '%s' with stale/absent Laptop 2 heartbeat", scenario_id)
 
+        self._leave_replay_mode()
         run_id = f"run-{scenario_id}-{uuid.uuid4().hex[:8]}"
         incident_id = f"{scenario.get('target', scenario_id)}_live"
         self.current_run_id = run_id
