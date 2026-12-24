@@ -114,7 +114,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ viewMode, onSelectView }) => {
         {GROUPS.map((group) => (
           <div key={group}>
             {!sidebarCollapsed && (
-              <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--faint)]">
+              <p className="mb-1 px-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ink-3)]">
                 {group}
               </p>
             )}

@@ -1,0 +1,64 @@
+name: Deploy showcase to GitHub Pages
+
+# Builds the Auto-SRE console in showcase mode: the real UI, replaying a session
+# recorded on a live stack (ui/client/public/showcase/tape.json). No backend needed.
+on:
+  # Publishes whenever a new tape (or UI change) lands on main, or on demand
+  # from the Actions tab (pick any branch, e.g. demo/final-polish).
+  push:
+    branches: [main]
+    paths: ["ui/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: node scripts/check_atelier.mjs
+        working-directory: .
+      - name: Build showcase
+        env:
+          VITE_SHOWCASE: "1"
+          VITE_BASE: /${{ github.event.repository.name }}/
+        run: pnpm exec vite build --outDir ../_site
+      - name: SPA fallback + no Jekyll
+        run: |
+          cp ../_site/index.html ../_site/404.html
+          touch ../_site/.nojekyll
+          rm -rf ../_site/__manus__
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

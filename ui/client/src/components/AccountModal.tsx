@@ -155,7 +155,7 @@ export function AccountModal({
             <User className="w-7 h-7" />
           </div>
           <div>
-            <h2 className="text-xl font-bold font-mono text-[#FFFFFF]">SRE Command Center & Account</h2>
+            <h2 className="text-xl font-bold text-[#FFFFFF]">SRE Command Center & Account</h2>
             <p className="text-xs text-[#FFFFFF] font-mono">
               {isLoggedIn ? `Authenticated as ${userEmail}` : 'Sign in with Google Mail to activate agentic capabilities'}
             </p>

@@ -14,6 +14,22 @@
 
 </div>
 
+### ▶ [Explore the live showcase](https://sk101-art.github.io/tcp_aum/)
+
+*The real console, in your browser, replaying a session recorded on the live stack: the AI debate, the shadow sandbox, the policy gate, recovery and the money saved. Take the guided tour, or click around on your own.*
+
+---
+
+## Showcase: how the public demo stays honest
+
+The GitHub Pages site is **not a mock-up**. It is the production UI built in showcase mode, fed by a *tape* recorded from a real session:
+
+| Step | What happens |
+|---|---|
+| **Record** | Run the full stack locally and open `http://localhost:3001/?record=1`. Every API response and every live-stream frame (debate turns, sandbox stages, snapshots) is captured with its exact timing. Click **Save tape**. |
+| **Commit** | Save the file as `ui/client/public/showcase/tape.json` and push. |
+| **Replay** | The Pages workflow builds the UI with `VITE_SHOWCASE=1`. Polled endpoints change over time exactly as they did live; streams replay with original timing; the session loops. Copilot answers the questions that were asked live. Anything the tape never saw is reported as *not captured*, never invented. |
+
 ---
 
 ## Overview

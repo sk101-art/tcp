@@ -106,7 +106,7 @@ export function AuditLog() {
           <button
             onClick={exportJson}
             disabled={filtered.length === 0}
-            className="px-3 py-2 rounded-lg bg-[var(--cobalt-bg)] hover:bg-[var(--cobalt-bg)] disabled:opacity-40 text-[var(--ink-1)] text-sm flex items-center gap-2"
+            className="px-3 py-2 rounded-lg bg-[var(--cobalt-bg)] hover:bg-[var(--cobalt-bg)] disabled:opacity-70 disabled:cursor-not-allowed text-[var(--cobalt-ink)] font-medium text-sm flex items-center gap-2"
           >
             <Download className="w-4 h-4" />
             Export JSON
@@ -115,11 +115,11 @@ export function AuditLog() {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-[#A63D2A] flex items-center gap-3">
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-[var(--err)] flex items-center gap-3">
           <AlertCircle className="w-5 h-5 shrink-0" />
           <div>
             <p className="font-semibold">Audit store unavailable</p>
-            <p className="text-xs text-[#A63D2A]/80">{error}</p>
+            <p className="text-xs text-[var(--err)]/80">{error}</p>
           </div>
         </div>
       )}
@@ -172,9 +172,9 @@ export function AuditLog() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {isFailure ? (
-                      <AlertCircle className="w-4 h-4 text-[#A63D2A]" />
+                      <AlertCircle className="w-4 h-4 text-[var(--err)]" />
                     ) : (
-                      <CheckCircle2 className="w-4 h-4 text-[#2F7F5F]" />
+                      <CheckCircle2 className="w-4 h-4 text-[var(--ok)]" />
                     )}
                     <span className="font-mono text-sm font-semibold text-[var(--ink-1)]">
                       {entry.event_type}
@@ -190,7 +190,7 @@ export function AuditLog() {
                       </span>
                     )}
                     {entry.replayed && (
-                      <span className="text-xs px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[#8A5D0B] font-mono font-bold">
+                      <span className="text-xs px-2 py-0.5 rounded bg-[var(--warn-wash)] border border-amber-400/50 text-[var(--warn)] font-mono font-bold">
                         REPLAYED
                       </span>
                     )}

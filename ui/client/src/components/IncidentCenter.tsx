@@ -9,6 +9,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { SimulatedBadge } from './SimulatedBadge';
+import { PageHeader } from './atelier';
 import { FreshnessBadge } from './FreshnessBadge';
 import { useLiveSnapshot } from '../hooks/useLiveSnapshot';
 import {
@@ -180,12 +181,12 @@ export function IncidentCenter() {
     switch (norm) {
       case 'CRITICAL':
       case 'P1':
-        return 'text-[#A63D2A] bg-red-400/10 border-red-500/20';
+        return 'text-[var(--err)] bg-red-400/10 border-red-500/20';
       case 'HIGH':
       case 'P2':
         return 'text-orange-400 bg-orange-400/10 border-orange-500/20';
       default:
-        return 'text-[#8A5D0B] bg-amber-400/10 border-amber-500/20';
+        return 'text-[var(--warn)] bg-amber-400/10 border-amber-500/20';
     }
   };
 
@@ -203,45 +204,36 @@ export function IncidentCenter() {
     return (
       <div className="flex items-center justify-center h-96">
         <Loader className="w-8 h-8 animate-spin text-[var(--ink-2)]" />
-        <span className="ml-3 text-[var(--ink-2)] font-mono">Loading authoritative incident record...</span>
+        <span className="ml-3 text-[var(--ink-2)]">Loading authoritative incident record...</span>
       </div>
     );
   }
 
   return (
     <div className="space-y-4 max-w-7xl">
-      {/* Header */}
-      <div className="border-b border-[var(--line-1)] pb-4 flex flex-col md:flex-row justify-between items-start md:items-end gap-2">
-        <div>
-          <h1 className="text-3xl font-bold text-[var(--ink-1)] tracking-tight flex items-center gap-3">
-            Incident Center
+      <PageHeader
+        eyebrow="Operate"
+        title="Incident Center"
+        description="Every incident Auto-SRE handled, with its evidence, decision and outcome."
+        actions={
+          <>
             <SimulatedBadge simulated={Boolean((detail as any)?.simulated)} />
             <IncidentFreshness />
             {Number((detail as any)?.stream_publish_failures || 0) > 0 && (
               <span
                 data-testid="stream-incomplete-warning"
-                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-[#8A5D0B] border border-amber-500/40 font-mono text-xs font-medium"
+                className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--warn-wash)] text-[var(--warn)] border border-[var(--warn)]/30 text-xs font-medium"
               >
-                live stream incomplete — {Number((detail as any)?.stream_publish_failures)} events lost
+                live stream incomplete: {Number((detail as any)?.stream_publish_failures)} events lost
               </span>
             )}
-          </h1>
-          <p className="text-sm text-zinc-500 mt-1 font-mono">
-            Authoritative Laptop1 incident record & evidence-backed lifecycle
-          </p>
-        </div>
-        {detail && (
-          <div className="flex items-center gap-2 text-xs font-mono text-zinc-500 bg-[var(--surface-1)] border border-[var(--line-1)] px-3 py-1.5 rounded-lg">
-            <span>Source: <strong className="text-[var(--ink-2)]">{detail.source}</strong></span>
-            <span>•</span>
-            <span className="text-[var(--cobalt)] font-bold uppercase">{detail.freshness}</span>
-          </div>
-        )}
-      </div>
+          </>
+        }
+      />
 
       {/* Filters */}
       <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-4 rounded-lg space-y-3">
-        <div className="flex flex-col md:flex-row gap-3 font-mono text-sm">
+        <div className="flex flex-col md:flex-row gap-3 text-sm">
           {/* Search */}
           <div className="flex-1 relative">
             <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -286,16 +278,14 @@ export function IncidentCenter() {
         {/* Incident List */}
         <div className="lg:col-span-1 bg-[var(--surface-1)] border border-[var(--line-1)] rounded-lg overflow-hidden flex flex-col h-[650px]">
           <div className="p-4 border-b border-[var(--line-1)] bg-[var(--surface-1)] flex justify-between items-center">
-            <h2 className="font-semibold text-[var(--ink-1)] font-mono">
+            <h2 className="font-semibold text-[var(--ink-1)]">
               Recorded Incidents ({filtered.length})
             </h2>
-            <span className="text-[10px] font-mono text-zinc-500 uppercase">
-              Authoritative BFF
-            </span>
+            
           </div>
           <div className="flex-1 overflow-y-auto">
             {filtered.length === 0 ? (
-              <div className="p-6 text-center text-zinc-500 font-mono text-sm">
+              <div className="p-6 text-center text-zinc-500 text-sm">
                 No matching incidents found
               </div>
             ) : (
@@ -311,11 +301,11 @@ export function IncidentCenter() {
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2 mb-1">
-                      <p className="text-sm font-medium text-[var(--ink-1)] truncate flex-1 font-mono">
+                      <p className="text-sm font-medium text-[var(--ink-1)] truncate flex-1">
                         {incident.incident_id}
                       </p>
                       <span
-                        className={`text-[10px] px-2 py-0.5 rounded font-mono font-bold border flex-shrink-0 uppercase ${getSeverityBadgeColor(
+                        className={`text-[10px] px-2 py-0.5 rounded font-bold border flex-shrink-0 uppercase ${getSeverityBadgeColor(
                           incident.severity
                         )}`}
                       >
@@ -325,7 +315,7 @@ export function IncidentCenter() {
                     <p className="text-xs text-[var(--ink-2)] truncate mb-1">
                       {incident.service_type}
                     </p>
-                    <div className="flex items-center justify-between text-[11px] font-mono text-zinc-500">
+                    <div className="flex items-center justify-between text-[11px] text-zinc-500">
                       <span>{incident.duration_minutes}m duration</span>
                       <span className="uppercase text-[var(--ink-2)]">{incident.status}</span>
                     </div>
@@ -341,7 +331,7 @@ export function IncidentCenter() {
           {detailLoading ? (
             <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-12 rounded-lg flex flex-col items-center justify-center h-[650px]">
               <Loader className="w-8 h-8 animate-spin text-[var(--cobalt)] mb-3" />
-              <span className="text-[var(--ink-2)] font-mono text-sm">Fetching incident detail & evidence...</span>
+              <span className="text-[var(--ink-2)] text-sm">Fetching incident detail & evidence...</span>
             </div>
           ) : selectedIncident ? (
             <div className="space-y-4">
@@ -349,7 +339,7 @@ export function IncidentCenter() {
               <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-5 rounded-lg space-y-4">
                 <div className="flex items-start justify-between">
                   <div>
-                    <h2 className="text-xl font-bold text-[var(--ink-1)] font-mono">
+                    <h2 className="text-xl font-bold text-[var(--ink-1)]">
                       {selectedIncident.incident_id}
                     </h2>
                     <p className="text-sm text-[var(--ink-2)] mt-0.5">
@@ -357,7 +347,7 @@ export function IncidentCenter() {
                     </p>
                   </div>
                   <span
-                    className={`text-xs px-3 py-1 rounded font-mono font-bold border uppercase ${getSeverityBadgeColor(
+                    className={`text-xs px-3 py-1 rounded font-bold border uppercase ${getSeverityBadgeColor(
                       selectedIncident.severity
                     )}`}
                   >
@@ -365,7 +355,7 @@ export function IncidentCenter() {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs font-mono pt-3 border-t border-[var(--line-1)]">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs pt-3 border-t border-[var(--line-1)]">
                   <div>
                     <p className="text-zinc-500 mb-0.5">Logical Target</p>
                     <p className="text-[var(--cobalt)] font-bold truncate">
@@ -392,18 +382,18 @@ export function IncidentCenter() {
                   </div>
                 </div>
 
-                <div className="text-[11px] font-mono text-zinc-500 bg-[var(--surface-2)] p-2.5 rounded border border-[var(--line-1)]/80 flex items-center justify-between">
+                <div className="text-[11px] text-zinc-500 bg-[var(--surface-2)] p-2.5 rounded border border-[var(--line-1)]/80 flex items-center justify-between">
                   <span>External Reporting Status: <strong className="text-[var(--ink-2)]">{selectedIncident.status}</strong> (Business Impact Engine)</span>
-                  <span className="text-[10px] text-[#8A5D0B]/90 font-bold">NOT Auto-SRE Attestation State</span>
+                  <span className="text-[10px] text-[var(--warn)]/90 font-bold">NOT Auto-SRE Attestation State</span>
                 </div>
               </div>
 
               {/* Confidence Matrix */}
               <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-4 rounded-lg">
-                <h3 className="text-xs font-mono font-semibold text-[var(--ink-2)] uppercase tracking-wider mb-3">
+                <h3 className="text-xs font-semibold text-[var(--ink-2)] uppercase tracking-wider mb-3">
                   Confidence Matrix
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-mono">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                   <div className="bg-[var(--surface-2)] p-3 rounded border border-[var(--line-1)]">
                     <p className="text-zinc-500 mb-1">Diagnosis Confidence</p>
                     <p className="text-[var(--ink-2)] font-bold">UNAVAILABLE</p>
@@ -418,7 +408,7 @@ export function IncidentCenter() {
                     <p className="text-zinc-500 mb-1">Financial Model Confidence</p>
                     {selectedIncident.impact ? (
                       <div>
-                        <p className="text-[#2F7F5F] font-bold">
+                        <p className="text-[var(--ok)] font-bold">
                           {Math.round(selectedIncident.impact.confidence.score * 100)}% ({selectedIncident.impact.confidence.level})
                         </p>
                         <p className="text-[10px] text-emerald-500/80 mt-1">PROJECTED FINANCIAL MODEL</p>
@@ -435,25 +425,25 @@ export function IncidentCenter() {
 
               {/* Business Financial Impact (Projected Model) */}
               {selectedIncident.impact && (
-                <div className="bg-emerald-950/20 border border-emerald-900/50 p-5 rounded-lg">
+                <div className="bg-[var(--ok-wash)] border border-emerald-900/50 p-5 rounded-lg">
                   <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-md font-semibold text-[#2F7F5F]">
+                    <h3 className="text-md font-semibold text-[var(--ok)]">
                       Financial Impact Summary
                     </h3>
-                    <span className="text-[10px] font-mono font-bold text-emerald-500 border border-emerald-800/60 px-2 py-0.5 rounded bg-emerald-950/40">
+                    <span className="text-[10px] font-bold text-emerald-500 border border-emerald-800/60 px-2 py-0.5 rounded bg-[var(--ok-wash)]">
                       PROJECTED / FINANCIAL MODEL
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                     <div>
                       <p className="text-[var(--ink-2)]">Burn Rate</p>
-                      <p className="text-[#2F7F5F] font-bold text-sm">
+                      <p className="text-[var(--ok)] font-bold text-sm">
                         {formatCurrency(selectedIncident.impact.impact.burn_rate_per_minute)}/min
                       </p>
                     </div>
                     <div>
                       <p className="text-[var(--ink-2)]">Projected Savings</p>
-                      <p className="text-[#2F7F5F] font-bold text-sm">
+                      <p className="text-[var(--ok)] font-bold text-sm">
                         {formatCurrency(selectedIncident.impact.impact.projected_savings_usd)}
                       </p>
                     </div>
@@ -479,12 +469,12 @@ export function IncidentCenter() {
                   <h3 className="text-lg font-semibold text-[var(--ink-1)]">
                     Lifecycle Timeline
                   </h3>
-                  <span className="text-xs font-mono text-zinc-500">
-                    Authoritative Proofs Only
+                  <span className="text-xs text-zinc-500">
+                    Verified evidence
                   </span>
                 </div>
 
-                <div className="space-y-4 font-mono">
+                <div className="space-y-4">
                   {/* Phase 1: Anomaly Detection */}
                   <div className="flex gap-3 items-start">
                     <div className="mt-0.5">
@@ -502,7 +492,7 @@ export function IncidentCenter() {
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
                             phase1Proved
-                              ? 'text-[#2F7F5F] bg-emerald-400/10 border border-emerald-500/20'
+                              ? 'text-[var(--ok)] bg-emerald-400/10 border border-emerald-500/20'
                               : 'text-[var(--ink-2)] bg-[var(--surface-1)] border border-[var(--line-1)]'
                           }`}
                         >
@@ -514,7 +504,7 @@ export function IncidentCenter() {
                           ? `Drain3 Log Cluster: "${detail?.telemetryEvidence?.logClusterTemplate || 'Telemetry pattern mined'}"`
                           : 'No anomaly detection telemetry evidence recorded.'}
                       </p>
-                      <p className="text-[10px] text-zinc-500 mt-1 font-mono">
+                      <p className="text-[10px] text-zinc-500 mt-1">
                         Source: {phase1Proved ? 'processed_incidents.json (Drain3 Log Mining)' : 'Unavailable in Snapshot'}
                       </p>
                     </div>
@@ -537,7 +527,7 @@ export function IncidentCenter() {
                         <span
                           className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase ${
                             phase2Proved
-                              ? 'text-[#2F7F5F] bg-emerald-400/10 border border-emerald-500/20'
+                              ? 'text-[var(--ok)] bg-emerald-400/10 border border-emerald-500/20'
                               : 'text-[var(--ink-2)] bg-[var(--surface-1)] border border-[var(--line-1)]'
                           }`}
                         >
@@ -549,7 +539,7 @@ export function IncidentCenter() {
                           ? `Gathered ${detail?.telemetryEvidence?.logSamples?.length || 0} log samples and ${detail?.telemetryEvidence?.metricsSnapshot?.length || 0} metric snapshots.`
                           : 'No telemetry evidence samples recorded.'}
                       </p>
-                      <p className="text-[10px] text-zinc-500 mt-1 font-mono">
+                      <p className="text-[10px] text-zinc-500 mt-1">
                         Source: {phase2Proved ? 'continuous_telemetry.py' : 'Unavailable in Snapshot'}
                       </p>
                     </div>
@@ -635,15 +625,15 @@ export function IncidentCenter() {
 
                       {/* Explicit Chaos Injection Context Disclaimer */}
                       {detail?.injectedChaosContext?.activeInfrastructureMutations && (
-                        <div className="mt-2 p-3 bg-amber-950/20 border border-amber-800/40 rounded-lg text-xs font-mono text-[#8A5D0B]">
-                          <div className="font-bold flex items-center gap-1.5 text-[#8A5D0B]">
+                        <div className="mt-2 p-3 bg-[var(--warn-wash)] border border-amber-800/40 rounded-lg text-xs text-[var(--warn)]">
+                          <div className="font-bold flex items-center gap-1.5 text-[var(--warn)]">
                             <AlertTriangle className="w-3.5 h-3.5" />
                             CHAOS INJECTION MUTATION (FAULT SIMULATION)
                           </div>
-                          <p className="mt-1 text-[#8A5D0B]/90 font-sans">
+                          <p className="mt-1 text-[var(--warn)]/90 font-sans">
                             {detail.injectedChaosContext.activeInfrastructureMutations}
                           </p>
-                          <p className="mt-1 text-[10px] text-amber-500 font-mono">
+                          <p className="mt-1 text-[10px] text-amber-500">
                             Source: chaos_orchestrator.py (Correlated Chaos Context, NOT Remediation Execution)
                           </p>
                         </div>
@@ -680,13 +670,13 @@ export function IncidentCenter() {
                     <FileText className="w-4 h-4 text-[var(--cobalt)]" />
                     Evidence Explorer
                   </h3>
-                  <span className="text-xs font-mono text-zinc-500">
+                  <span className="text-xs text-zinc-500">
                     GET /api/incidents/:id/evidence ({evidence?.count || 0} items)
                   </span>
                 </div>
 
                 {evidence && evidence.evidence.length > 0 ? (
-                  <div className="space-y-3 font-mono text-xs">
+                  <div className="space-y-3 text-xs">
                     {evidence.evidence.map((item, idx) => (
                       <div
                         key={item.evidenceId || idx}
@@ -716,14 +706,14 @@ export function IncidentCenter() {
                     ))}
                   </div>
                 ) : (
-                  <div className="p-6 text-center text-zinc-500 font-mono text-xs">
+                  <div className="p-6 text-center text-zinc-500 text-xs">
                     No evidence items returned for this incident record
                   </div>
                 )}
               </div>
             </div>
           ) : (
-            <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-12 rounded-lg text-center text-zinc-500 font-mono">
+            <div className="bg-[var(--surface-1)] border border-[var(--line-1)] p-12 rounded-lg text-center text-zinc-500">
               Select an incident record to inspect authoritative details
             </div>
           )}

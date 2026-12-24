@@ -291,6 +291,7 @@ const TopologyInner: React.FC = () => {
             nodes={nodes}
             edges={edges}
             nodeTypes={nodeTypes}
+            proOptions={{ hideAttribution: true }}
             nodesDraggable={false}
             nodesConnectable={false}
             fitView

@@ -685,3 +685,44 @@ Checked actual Laptop 2 debate/result artifacts for `s1` runs:
 8. **Operator:** `Show proof`  
    **Copilot (`engine` / `deterministic`, 25.82 ms, 6 L3 evidence items):**  
    Here is the evidence for run-s1-e387d2b7 on order-service.
+
+
+## Final polish (2026-12-24, branch `demo/final-polish`)
+
+### Root cause of the "pale, invisible" pages
+The earlier colour codemod rewrote ~450 class names to `--ink-1/2/3`, `--surface-1/2/3`, `--line-1`,
+`--cobalt-bg` and `--bad*`, but **those tokens were never defined**, so text inherited random colours and
+panels went transparent. All are now defined in `styles/tokens.css` (Porcelain and Graphite).
+Base palette darkened to pass WCAG AA (cobalt #4565C9, ok #24694D, warn #7E540A, err #A33A26, faint #667080).
+
+### Guards so it cannot regress
+- `scripts/check_atelier.mjs` now also fails on any `var(--token)` that is not defined, and on monospace headings.
+- `scripts/contrast_audit.py`: screenshots all 14 pages and measures every visible text node.
+  Result: **0 low-contrast text nodes on all 14 pages** (was 103).
+- `.github/workflows/ci.yml`: lint + typecheck + vitest + build + business-engine tests on every push.
+
+### Logic fixes
+- Business engine: a run that did not recover now stores `savings: null` (estimate kept as
+  `savings_if_recovered`); 7-day totals and monthly summaries count only RECOVERED runs and report
+  `recovered_run_count` / `excluded_run_count`. Fixes the $25,893 "saved" on a FAILED run in Reports, PDF and Copilot.
+  Tests: `tests/test_business_outcome_savings.py`.
+- Service counts are always out of 7 business services (header, Mission Control, Impact); Impact always shows
+  all 7 tiles, and a down service shows "No data" instead of a fake 0.0% error rate.
+- Incident Center and Knowledge Explorer use the shared PageHeader; monospace removed from headings and prose.
+- Sandbox stage tiles, approve/reject buttons, freshness/replay badges moved to calm Atelier tints.
+- `tests/test_wp6_scenarios.py` updated for Fault Lab f1-f10 (was asserting only s1-s3).
+
+### Public showcase (GitHub Pages)
+- `ui/client/src/showcase/tape.ts`: `?record=1` on localhost records every API response and stream frame with
+  timing; the `VITE_SHOWCASE=1` build replays it (polls evolve over time, streams keep timing, session loops,
+  Copilot answers recorded questions, uncaptured requests say so).
+- `ShowcaseChrome.tsx`: "Recorded live session" pill with Replay, plus an 8-step guided tour that drives the real UI.
+- `scripts/record_showcase.py`: one command to record the tape from the running stack (`--live f1` for a real fault).
+- `.github/workflows/pages.yml`: builds and deploys to Pages on push to main or manually.
+- The committed tape is a **placeholder recorded in a cloud sandbox without Docker or run history**; record the
+  real one on Laptop 1 before publishing.
+
+### Not verifiable from the cloud sandbox
+- Live Docker/Ollama/NATS end-to-end run, and tests that download the MiniLM embedding model
+  (`test_knowledge_k4`, 4 Copilot routing tests, 4 Debate-and-Sandbox phase34 tests): HuggingFace is blocked there.
+  Root suite there: 127 passed; the remaining failures are those model-download / env-key cases.

@@ -55,6 +55,35 @@ function walk(dir) {
 }
 
 walk(ROOT);
+
+// Every var(--x) used in components must be defined in tokens.css / index.css
+// (undefined tokens silently fall back to inherited colour = pale, unreadable text).
+const IGNORE_VAR = /^--(radix-|tw-|sidebar-|spacing|popover|border$|accent$)/;
+const defined = new Set();
+for (const f of ['styles/tokens.css', 'index.css']) {
+  const css = fs.readFileSync(path.join(ROOT, f), 'utf8');
+  for (const m of css.matchAll(/(--[a-z0-9-]+)\s*:/g)) defined.add(m[1]);
+}
+function walkVars(dir) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) { if (entry.name !== 'ui') walkVars(full); continue; }
+    if (!/\.tsx?$/.test(entry.name)) continue;
+    const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/);
+    lines.forEach((line, idx) => {
+      for (const m of line.matchAll(/var\((--[a-z0-9-]+)/g)) {
+        if (!defined.has(m[1]) && !IGNORE_VAR.test(m[1])) {
+          violations.push(`${path.relative(process.cwd(), full)}:${idx + 1}: undefined token ${m[1]}`);
+        }
+      }
+      if (/<h[1-4][^>]*font-mono/.test(line)) {
+        violations.push(`${path.relative(process.cwd(), full)}:${idx + 1}: monospace heading`);
+      }
+    });
+  }
+}
+walkVars(ROOT);
+
 if (violations.length > 0) {
   console.error(`Atelier check failed (${violations.length} violations):`);
   for (const v of violations.slice(0, 40)) console.error('  ' + v);

@@ -157,12 +157,39 @@ def ingest_ledger_into_knowledge(ledger: Dict[str, Any], knowledge_store: Any) -
         pass
 
 
+def _outcome_class(ledger: Dict[str, Any]) -> str:
+    """One outcome vocabulary everywhere: RECOVERED | FAILED | VETOED | REJECTED | IN_PROGRESS."""
+    s = str(ledger.get("outcome") or "").strip().upper()
+    if s in ("RECOVERED", "VERIFIED") or (s == "COMPLETED" and ledger.get("recovered") is not False):
+        return "RECOVERED"
+    if s in ("VETOED", "BLOCKED"):
+        return "VETOED"
+    if s == "REJECTED":
+        return "REJECTED"
+    if s in ("IN_PROGRESS", "RUNNING", "PENDING"):
+        return "IN_PROGRESS"
+    return "FAILED"
+
+
+def _savings_value(ledger: Dict[str, Any], key: str = "value") -> float:
+    """Savings only exist for runs that actually recovered."""
+    if _outcome_class(ledger) != "RECOVERED":
+        return 0.0
+    return float((ledger.get("savings") or {}).get(key) or 0.0)
+
+
 def save_ledger(
     ledger: Dict[str, Any],
     ledger_dir: Path = DEFAULT_LEDGER_DIR,
     knowledge_store: Any = None,
 ) -> Path:
     ledger_dir.mkdir(parents=True, exist_ok=True)
+    ledger = dict(ledger)
+    ledger["outcome_class"] = _outcome_class(ledger)
+    if ledger["outcome_class"] != "RECOVERED" and ledger.get("savings") is not None:
+        # A run that did not recover saved nothing; keep the estimate for audit only.
+        ledger["savings_if_recovered"] = ledger.get("savings")
+        ledger["savings"] = None
     path = _ledger_path(str(ledger["run_id"]), ledger_dir=ledger_dir)
     path.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
     if knowledge_store is not None:
@@ -293,7 +320,8 @@ def summarize_ledgers(window: str = "7d", ledger_dir: Path = DEFAULT_LEDGER_DIR)
 
     tot_actual = sum(float((r.get("accumulated_loss") or {}).get("value") or 0.0) for r in filtered)
     tot_cf = sum(float((r.get("counterfactual_manual_loss") or {}).get("value") or 0.0) for r in filtered)
-    tot_sav = sum(float((r.get("savings") or {}).get("value") or 0.0) for r in filtered)
+    recovered = [r for r in filtered if _outcome_class(r) == "RECOVERED"]
+    tot_sav = sum(_savings_value(r) for r in recovered)
     avg_dur = (sum(float(r.get("duration_minutes") or 0.0) for r in filtered) / len(filtered)) if filtered else 0.0
 
     trend_points = [
@@ -302,7 +330,8 @@ def summarize_ledgers(window: str = "7d", ledger_dir: Path = DEFAULT_LEDGER_DIR)
             "recorded_at": r.get("recorded_at"),
             "scenario": r.get("scenario"),
             "actual_loss": float((r.get("accumulated_loss") or {}).get("value") or 0.0),
-            "savings": float((r.get("savings") or {}).get("value") or 0.0),
+            "savings": _savings_value(r),
+            "outcome": _outcome_class(r),
             "duration_minutes": float(r.get("duration_minutes") or 0.0),
         }
         for r in reversed(filtered)
@@ -314,6 +343,8 @@ def summarize_ledgers(window: str = "7d", ledger_dir: Path = DEFAULT_LEDGER_DIR)
         "total_actual_loss": round(tot_actual, 2),
         "total_counterfactual_loss": round(tot_cf, 2),
         "total_savings": round(tot_sav, 2),
+        "recovered_run_count": len(recovered),
+        "excluded_run_count": len(filtered) - len(recovered),
         "avg_duration_minutes": round(avg_dur, 2),
         "trend_points": trend_points,
     }
@@ -346,7 +377,7 @@ def monthly_summary(months: int = 6, ledger_dir: Path = DEFAULT_LEDGER_DIR) -> D
         b["incidents"] += 1
         b["dur_sum"] += float(r.get("duration_minutes") or 0.0)
         act = r.get("accumulated_loss") or {}
-        sav = r.get("savings") or {}
+        sav = (r.get("savings") or {}) if _outcome_class(r) == "RECOVERED" else {}
         b["actual_loss"] += float(act.get("value") or 0.0)
         b["actual_low"] += float(act.get("low") or 0.0)
         b["actual_high"] += float(act.get("high") or 0.0)

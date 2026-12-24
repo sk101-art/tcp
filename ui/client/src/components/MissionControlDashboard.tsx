@@ -52,7 +52,7 @@ export function MissionControlDashboard() {
   );
   const bizServices = allServices.filter((s: any) => BIZ_SERVICES.has(String(s.name || '').toLowerCase()));
   const infraServices = allServices.filter((s: any) => !BIZ_SERVICES.has(String(s.name || '').toLowerCase()));
-  const totalSvc = bizServices.length;
+  const totalSvc = Math.max(bizServices.length, 7); // 7 business services, always
   const healthySvc = bizServices.filter((s) => String(s.status || s.health || '').toLowerCase() === 'healthy').length;
   const healthPct = totalSvc > 0 ? Math.round((healthySvc / totalSvc) * 100) : null;
   const infraHealthy = infraServices.filter((s) => String(s.status || s.health || '').toLowerCase() === 'healthy').length;

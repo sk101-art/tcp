@@ -236,11 +236,11 @@ export function InfrastructureMonitoring() {
   const getStatusColor = (status: string) => {
     switch (status) {
       case 'healthy':
-        return 'text-[#2F7F5F] bg-emerald-400/10 border-emerald-400/20';
+        return 'text-[var(--ok)] bg-emerald-400/10 border-emerald-400/20';
       case 'warning':
         return 'text-orange-400 bg-orange-400/10 border-orange-400/20';
       case 'critical':
-        return 'text-[#A63D2A] bg-red-400/10 border-red-400/20';
+        return 'text-[var(--err)] bg-red-400/10 border-red-400/20';
       default:
         return 'text-[var(--ink-2)] bg-[var(--surface-1)] border-[var(--line-1)]';
     }
@@ -296,7 +296,7 @@ export function InfrastructureMonitoring() {
         <div className="flex items-center gap-3 bg-[var(--surface-1)] border border-[var(--line-1)] px-3 py-2 rounded-lg text-xs font-mono">
           <div className="flex items-center gap-2">
             <span className={`w-2 h-2 rounded-full ${snapshotMeta.connected ? 'bg-emerald-500' : 'bg-red-500 animate-pulse'}`} />
-            <span className={snapshotMeta.connected ? 'text-[#2F7F5F] font-semibold' : 'text-[#A63D2A] font-semibold'}>
+            <span className={snapshotMeta.connected ? 'text-[var(--ok)] font-semibold' : 'text-[var(--err)] font-semibold'}>
               {snapshotMeta.connected ? 'LIVE CONNECTED' : 'NOT CONNECTED'}
             </span>
           </div>
@@ -323,14 +323,14 @@ export function InfrastructureMonitoring() {
 
       {/* Error Alert when Not Connected */}
       {error && (
-        <div className="bg-red-950/30 border border-red-800/50 p-4 rounded-lg flex items-center justify-between text-[#A63D2A] text-sm">
+        <div className="bg-red-950/30 border border-red-800/50 p-4 rounded-lg flex items-center justify-between text-[var(--err)] text-sm">
           <div className="flex items-center gap-3">
-            <AlertTriangle className="w-5 h-5 text-[#A63D2A] flex-shrink-0" />
+            <AlertTriangle className="w-5 h-5 text-[var(--err)] flex-shrink-0" />
             <span>{error}. Please check Laptop1 service status.</span>
           </div>
           <button
             onClick={fetchSnapshot}
-            className="px-3 py-1 bg-red-900/50 hover:bg-red-800/50 border border-red-700/50 rounded text-xs text-[#A63D2A] font-medium transition-colors"
+            className="px-3 py-1 bg-red-900/50 hover:bg-red-800/50 border border-red-700/50 rounded text-xs text-[var(--err)] font-medium transition-colors"
           >
             Retry Connection
           </button>
@@ -339,11 +339,11 @@ export function InfrastructureMonitoring() {
 
       {/* Status Summary */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-emerald-950/20 border border-emerald-900/50 p-4 rounded-lg">
+        <div className="bg-[var(--ok-wash)] border border-emerald-900/50 p-4 rounded-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-[#2F7F5F] font-medium">Healthy</p>
-              <p className="text-3xl font-bold text-[#2F7F5F] mt-1">{healthyCount}</p>
+              <p className="text-sm text-[var(--ok)] font-medium">Healthy</p>
+              <p className="text-3xl font-bold text-[var(--ok)] mt-1">{healthyCount}</p>
             </div>
             <CheckCircle2 className="w-8 h-8 text-emerald-500 opacity-50" />
           </div>
@@ -362,8 +362,8 @@ export function InfrastructureMonitoring() {
         <div className="bg-red-950/20 border border-red-900/50 p-4 rounded-lg">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm text-[#A63D2A] font-medium">Critical</p>
-              <p className="text-3xl font-bold text-[#A63D2A] mt-1">{criticalCount}</p>
+              <p className="text-sm text-[var(--err)] font-medium">Critical</p>
+              <p className="text-3xl font-bold text-[var(--err)] mt-1">{criticalCount}</p>
             </div>
             <AlertTriangle className="w-8 h-8 text-red-500 opacity-50 animate-pulse" />
           </div>

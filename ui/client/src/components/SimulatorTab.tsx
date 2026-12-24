@@ -703,7 +703,7 @@ export const SimulatorTab: React.FC = () => {
             <div className="flex items-center justify-between border-b border-[#30D158]/20 pb-3">
               <div className="flex items-center gap-2">
                 <DollarSign className="w-5 h-5 text-[#30D158]" />
-                <h3 className="text-xs font-mono font-bold uppercase text-[#FFFFFF]">
+                <h3 className="text-xs font-bold uppercase text-[#FFFFFF]">
                   Business Impact Analysis — <span className="text-[#30D158]">[PROJECTED / FINANCIAL MODEL]</span>
                 </h3>
               </div>

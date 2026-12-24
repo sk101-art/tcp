@@ -20,10 +20,10 @@ export function FreshnessBadge({ measuredAt, ageSeconds, stale, label }: Freshne
 
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono border ${
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border ${
         isStale
           ? 'bg-[var(--surface-1)] border-zinc-600 text-[var(--ink-2)]'
-          : 'bg-emerald-500/10 border-emerald-500/30 text-[#2F7F5F]'
+          : 'bg-[var(--ok-wash)] border-[var(--ok)]/25 text-[var(--ok)]'
       }`}
       title={measuredAt ? `Measured at ${measuredAt}` : 'No fresh measurement'}
     >

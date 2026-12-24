@@ -63,7 +63,7 @@ export function LearningModels() {
 
       <div className="p-4 rounded-xl bg-[var(--surface-1)] border border-[var(--line-1)] flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <ShieldCheck className="w-5 h-5 text-[#2F7F5F]" />
+          <ShieldCheck className="w-5 h-5 text-[var(--ok)]" />
           <div>
             <p className="text-sm font-semibold text-[var(--ink-1)]">
               Policy Override Guard: {canOverride ? 'Enabled' : 'Disabled (Advisory-Only)'}
@@ -79,11 +79,11 @@ export function LearningModels() {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-[#A63D2A] flex items-center gap-3">
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-[var(--err)] flex items-center gap-3">
           <AlertCircle className="w-5 h-5 shrink-0" />
           <div>
             <p className="font-semibold">RL summary unavailable</p>
-            <p className="text-xs text-[#A63D2A]/80">{error}</p>
+            <p className="text-xs text-[var(--err)]/80">{error}</p>
           </div>
         </div>
       )}
