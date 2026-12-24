@@ -65,7 +65,7 @@ export function PolicyManagement() {
     <div className="space-y-6">
       <div className="border-b border-[var(--line-1)] pb-4 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <Shield className="w-6 h-6 text-[#2F7F5F]" />
+          <Shield className="w-6 h-6 text-[var(--ok)]" />
           <div>
             <h1 className="text-3xl font-bold text-[var(--ink-1)] tracking-tight">Policy Gate & Allowlist</h1>
             <p className="text-sm text-[var(--ink-2)]">
@@ -83,11 +83,11 @@ export function PolicyManagement() {
       </div>
 
       {error && (
-        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-[#A63D2A] flex items-center gap-3">
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-[var(--err)] flex items-center gap-3">
           <AlertCircle className="w-5 h-5 shrink-0" />
           <div>
             <p className="font-semibold">Policy service unavailable</p>
-            <p className="text-xs text-[#A63D2A]/80">{error}</p>
+            <p className="text-xs text-[var(--err)]/80">{error}</p>
           </div>
         </div>
       )}
@@ -126,7 +126,7 @@ export function PolicyManagement() {
                     <p className="text-[var(--ink-2)] mb-1">Allowed Actions</p>
                     <div className="flex flex-wrap gap-1.5">
                       {(config.allowed_actions || []).map((a) => (
-                        <span key={a} className="px-2 py-0.5 rounded bg-emerald-500/10 text-[#2F7F5F] font-mono">
+                        <span key={a} className="px-2 py-0.5 rounded bg-[var(--ok-wash)] text-[var(--ok)] font-mono">
                           {a}
                         </span>
                       ))}

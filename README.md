@@ -1,6 +1,6 @@
 # Auto-SRE: incident response that argues before it acts
 
-[![Replay demo](https://img.shields.io/badge/replay%20demo-sk101--art.github.io%2Ftcp-2ea44f)](https://sk101-art.github.io/tcp/)
+[![Live console](https://img.shields.io/badge/live%20console-sk101--art.github.io%2Ftcp-2ea44f)](https://sk101-art.github.io/tcp/)
 [![CI](https://github.com/sk101-art/tcp/actions/workflows/ci.yml/badge.svg)](https://github.com/sk101-art/tcp/actions/workflows/ci.yml)
 [![Recorded runs](https://img.shields.io/badge/recorded%20runs-32%20scored-blue)](results/RECORDED_RUNS.md)
 
@@ -8,9 +8,25 @@ Auto-SRE watches a set of microservices. When one fails, four LLM agents (**Opti
 
 Team project (Smart Horizon Hackathon). Repository maintained by [@sk101-art](https://github.com/sk101-art) (Sujay K). <!-- TODO (Sujay): state your own role, e.g. which components you built -->
 
-**[Watch real recorded runs replay in your browser](https://sk101-art.github.io/tcp/).** No install needed.
+### ▶ [Explore the live console](https://sk101-art.github.io/tcp/)
+
+*The real Auto-SRE console in your browser, replaying a live incident recorded end to end: a frozen order-service, the skill fast-path offer, the four-agent debate, the shadow sandbox, the policy gate and approval, measured recovery, the dollars saved, and the Copilot explaining it all. Take the guided tour or click around on your own. No install needed.*
+
+**[Scorecard and replays of all 32 recorded runs](https://sk101-art.github.io/tcp/runs/)**
 
 ![Replay Theater: the frozen order-service run](docs/screenshots/theater-s1.png)
+
+---
+
+## Showcase: how the public demo stays honest
+
+The console on GitHub Pages is **not a mock-up**. It is the production UI built in showcase mode, fed by a *tape* recorded from a real session:
+
+| Step | What happens |
+|---|---|
+| **Record** | Run the full stack locally and open `http://localhost:3001/?record=1`. Every API response and every live-stream frame (debate turns, sandbox stages, snapshots) is captured with its exact timing. Click **Save tape**. |
+| **Commit** | Save the file as `ui/client/public/showcase/tape.json` and push. |
+| **Replay** | The Pages workflow builds the UI with `VITE_SHOWCASE=1`. Polled endpoints change over time exactly as they did live; streams replay with original timing; the session loops. Copilot answers the questions that were asked live. Anything the tape never saw is reported as *not captured*, never invented. |
 
 ---
 

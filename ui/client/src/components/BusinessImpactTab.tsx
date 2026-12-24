@@ -95,9 +95,16 @@ export const BusinessImpactTab: React.FC = () => {
   const currency = live?.currency || 'USD';
   const burnVal = Number(live?.burn_rate?.value || 0);
   const allServices: any[] = live?.services ? Object.values(live.services) : [];
-  const bizServices = allServices
-    .filter((s: any) => BUSINESS_SERVICES.has(String(s?.name || '').toLowerCase()))
-    .slice(0, 7);
+  // Always show all 7 business services, in dependency order; a service missing
+  // from the snapshot is shown as "No data" rather than silently dropped.
+  const byName = new Map(allServices.map((s: any) => [String(s?.name || '').toLowerCase(), s]));
+  const bizServices = Array.from(BUSINESS_SERVICES).map((name) => {
+    const s: any = byName.get(name);
+    if (!s) return { name, status: 'unknown', p95_ms: null, error_rate: null, revenue_per_min: null, missing: true };
+    const down = ['down', 'unknown', 'stopped', 'exited'].includes(String(s.status || s.health || '').toLowerCase());
+    // A down service has no traffic: its error rate is unknown, not 0%.
+    return down ? { ...s, error_rate: null, p95_ms: null } : s;
+  });
 
   const normalizedRuns = runs.map((r) => ({
     ...r,
@@ -204,7 +211,7 @@ export const BusinessImpactTab: React.FC = () => {
         </div>
         <div className="flex items-center gap-4">
           <div className="text-right">
-            <div className={`text-[48px] leading-none font-semibold tabular-nums ${burnVal > 0 ? 'text-[#A63D2A]' : 'text-[#18212F]'}`}>
+            <div className={`text-[48px] leading-none font-semibold tabular-nums ${burnVal > 0 ? 'text-[var(--err)]' : 'text-[#18212F]'}`}>
               {formatKpiMoney(burnVal, currency)}<span className="text-lg font-normal text-[#5B6472]">/min</span>
             </div>
           </div>
@@ -272,14 +279,14 @@ export const BusinessImpactTab: React.FC = () => {
               </Well>
               <Well className="space-y-1">
                 <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5B6472]">Est. manual loss</p>
-                <p className="text-2xl font-semibold tabular-nums text-[#8A5D0B]">
+                <p className="text-2xl font-semibold tabular-nums text-[var(--warn)]">
                   {formatKpiMoney(Number(latestRecovered.manual_loss?.value ?? latestRecovered.manual_loss ?? 0), currency)}
                 </p>
               </Well>
               <Well className="space-y-1">
                 <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#5B6472]">Savings</p>
                 {latestRecovered.normOutcome === 'RECOVERED' ? (
-                  <p className="text-2xl font-semibold tabular-nums text-[#2F7F5F]">
+                  <p className="text-2xl font-semibold tabular-nums text-[var(--ok)]">
                     {formatKpiMoney(Number(latestRecovered.savings?.value ?? latestRecovered.savings ?? 0), currency)}
                   </p>
                 ) : (
@@ -360,7 +367,7 @@ export const BusinessImpactTab: React.FC = () => {
           </div>
           {simResult && (
             <Well className="text-sm text-[#18212F]">
-              Simulated savings: <span className="font-semibold text-[#2F7F5F]">{formatKpiMoney(Number(simResult.savings?.value ?? simResult.savings ?? 0), currency)}</span>
+              Simulated savings: <span className="font-semibold text-[var(--ok)]">{formatKpiMoney(Number(simResult.savings?.value ?? simResult.savings ?? 0), currency)}</span>
             </Well>
           )}
         </Panel>
@@ -371,7 +378,7 @@ export const BusinessImpactTab: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-lg font-semibold text-[#18212F]">Incident impact history</h3>
           <span className="text-sm text-[#3E4A5C]">
-            7-day savings <strong className="text-[#2F7F5F]">{formatKpiMoney(total7dSavings, currency)}</strong> across {recoveredRuns.length} recovered runs · {excludedCount} excluded
+            7-day savings <strong className="text-[var(--ok)]">{formatKpiMoney(total7dSavings, currency)}</strong> across {recoveredRuns.length} recovered runs · {excludedCount} excluded
           </span>
         </div>
         <AtelierTable headers={['Run', 'Service', 'Duration', 'Actual loss', 'Savings', 'Outcome']}>

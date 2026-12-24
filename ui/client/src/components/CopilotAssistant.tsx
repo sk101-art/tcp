@@ -1,3 +1,4 @@
+import { BUSINESS_SERVICES } from '../lib/businessHealth';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
@@ -65,7 +66,10 @@ export const CopilotAssistant: React.FC = () => {
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const svcs = Object.values(d?.services || {}) as any[];
-        const bad = svcs.find((s) => s.health && s.health !== 'healthy');
+        // Only customer-facing services count as "down" (not NATS/monitoring/shadow copies).
+        const bad = svcs.find(
+          (s) => BUSINESS_SERVICES.has(String(s.name || '').toLowerCase()) && ['down', 'degraded', 'unhealthy'].includes(String(s.health || '').toLowerCase()),
+        );
         setDownService(bad ? bad.name : null);
       })
       .catch(() => null);
@@ -85,7 +89,7 @@ export const CopilotAssistant: React.FC = () => {
   }, [sending]);
 
   const suggestions = useMemo(() => {
-    const first = downService ? `Why is ${downService} down?` : "Summarize today's incidents";
+    const first = downService ? `Why is ${downService} down?` : 'Summarize the last run';
     return [
       first,
       'What did the last incident cost?',

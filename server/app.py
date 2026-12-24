@@ -520,7 +520,10 @@ _CACHED_COMMITS = {
 
 @routes.get("/api/about")
 async def handle_about(_request: web.Request) -> web.Response:
-    st = controller.get_status()
+    try:
+        st = await controller.get_engine_status()
+    except Exception:
+        st = {}
     return web.json_response({
         "version": "2.4-atelier",
         "commits": _CACHED_COMMITS,

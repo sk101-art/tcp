@@ -52,7 +52,7 @@ export function MissionControlDashboard() {
   );
   const bizServices = allServices.filter((s: any) => BIZ_SERVICES.has(String(s.name || '').toLowerCase()));
   const infraServices = allServices.filter((s: any) => !BIZ_SERVICES.has(String(s.name || '').toLowerCase()));
-  const totalSvc = bizServices.length;
+  const totalSvc = Math.max(bizServices.length, 7); // 7 business services, always
   const healthySvc = bizServices.filter((s) => String(s.status || s.health || '').toLowerCase() === 'healthy').length;
   const healthPct = totalSvc > 0 ? Math.round((healthySvc / totalSvc) * 100) : null;
   const infraHealthy = infraServices.filter((s) => String(s.status || s.health || '').toLowerCase() === 'healthy').length;
@@ -192,11 +192,28 @@ export function MissionControlDashboard() {
               </thead>
               <tbody>
                 {incidents.slice(0, 6).map((inc, idx) => {
-                  const sev = String(inc.severity || inc.outcome || 'VERIFIED').toUpperCase();
-                  const tone = sev === 'CRITICAL' || sev === 'HIGH' || sev === 'FAILED' ? 'err' : sev === 'MEDIUM' ? 'warn' : 'ok';
+                  // One outcome vocabulary everywhere; savings only for runs that recovered.
+                  const raw = String(inc.outcome_class || inc.outcome || inc.severity || '').toUpperCase();
+                  const sev =
+                    raw === 'RECOVERED' || raw === 'VERIFIED' || (raw === 'COMPLETED' && inc.recovered !== false)
+                      ? 'RECOVERED'
+                      : raw === 'VETOED' || raw === 'BLOCKED'
+                      ? 'VETOED'
+                      : ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'REJECTED', 'IN_PROGRESS'].includes(raw)
+                      ? raw
+                      : 'FAILED';
+                  const tone = sev === 'CRITICAL' || sev === 'HIGH' || sev === 'FAILED' ? 'err' : sev === 'MEDIUM' || sev === 'VETOED' || sev === 'IN_PROGRESS' ? 'warn' : 'ok';
                   const idStr = inc.run_id || inc.incident_id || inc.id;
                   const svcStr = inc.target_service || inc.service || '—';
-                  const sumStr = inc.summary || inc.anomaly || (inc.duration_minutes != null ? `${Number(inc.duration_minutes).toFixed(2)}m · saved ${formatMoney(Number(inc.savings?.value || 0), inc.currency)}` : '—');
+                  const mins = inc.duration_minutes != null ? Number(inc.duration_minutes) : null;
+                  const dur = mins != null ? `${Math.floor(mins)}m ${String(Math.round((mins % 1) * 60)).padStart(2, '0')}s` : null;
+                  const money =
+                    sev === 'RECOVERED' && inc.savings?.value != null
+                      ? `saved ${formatMoney(Number(inc.savings.value), inc.currency)}`
+                      : sev === 'RECOVERED'
+                      ? 'recovered'
+                      : 'no savings: did not recover';
+                  const sumStr = inc.summary || inc.anomaly || (dur ? `${dur} · ${money}` : '—');
                   return (
                     <tr key={idStr || idx} className="border-b border-[var(--line)] last:border-0 odd:bg-[var(--porcelain)]/60">
                       <td className="atelier-mono py-2.5 pr-3 text-xs text-[var(--cobalt-ink)]">

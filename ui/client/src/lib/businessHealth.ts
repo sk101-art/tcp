@@ -23,7 +23,7 @@ export function selectBusinessHealth(snapshot: any): BusinessHealthSummary {
   const infra = filtered.filter((s) => !BUSINESS_SERVICES.has(String(s?.name || '').toLowerCase()));
 
   const healthy = biz.filter((s) => String(s?.status || s?.health || '').toLowerCase() === 'healthy').length;
-  const total = biz.length || 7;
+  const total = BUSINESS_SERVICES.size;
   const infraHealthy = infra.filter((s) => String(s?.status || s?.health || '').toLowerCase() === 'healthy').length;
   const infraTotal = infra.length;
 

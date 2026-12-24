@@ -1,24 +1,50 @@
-name: Deploy replay demo to GitHub Pages
+name: Deploy showcase to GitHub Pages
+
+# /        the real Auto-SRE console replaying a live recorded incident (ui/client/public/showcase/tape.json)
+# /runs/   the scorecard + replay of all 32 recorded runs (site/)
 on:
   push:
     branches: [main]
     paths-ignore: ["docs/screenshots/**"]
   workflow_dispatch:
+
 permissions: { contents: write, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Copy real recordings and scorecard into the site
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: ui/pnpm-lock.yaml
+      - run: pnpm -C ui install --frozen-lockfile
+      - name: Build the console in showcase mode
+        working-directory: ui
+        env:
+          VITE_SHOWCASE: "1"
+          VITE_BASE: /${{ github.event.repository.name }}/
+        run: pnpm exec vite build --outDir "$GITHUB_WORKSPACE/_site" --emptyOutDir
+      - name: Add the recorded-runs scorecard at /runs/
         run: |
           mkdir -p site/data/golden
           cp demo/recordings/golden/*.jsonl site/data/golden/
           cp results/recorded_runs.json results/gpu_benchmark.json site/data/
-          touch site/.nojekyll
+          cp -r site "$GITHUB_WORKSPACE/_site/runs"
+      - name: SPA fallback + no Jekyll
+        run: |
+          cp "$GITHUB_WORKSPACE/_site/index.html" "$GITHUB_WORKSPACE/_site/404.html"
+          touch "$GITHUB_WORKSPACE/_site/.nojekyll"
+          rm -rf "$GITHUB_WORKSPACE/_site/__manus__"
+          ls "$GITHUB_WORKSPACE/_site" "$GITHUB_WORKSPACE/_site/showcase" "$GITHUB_WORKSPACE/_site/runs"
       - uses: actions/upload-pages-artifact@v3
-        with: { path: site }
+        with: { path: _site }
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -26,6 +52,7 @@ jobs:
     steps:
       - id: d
         uses: actions/deploy-pages@v4
+
   screenshots:
     needs: deploy
     runs-on: ubuntu-latest
@@ -39,7 +66,7 @@ jobs:
           npm init -y > /dev/null && npm i @playwright/test > /dev/null
           npx playwright install --with-deps chromium
           cp $GITHUB_WORKSPACE/scripts/screenshots.mjs .
-          node screenshots.mjs https://sk101-art.github.io/tcp $GITHUB_WORKSPACE/docs/screenshots
+          node screenshots.mjs https://sk101-art.github.io/tcp/runs $GITHUB_WORKSPACE/docs/screenshots
       - name: Commit screenshots if changed
         run: |
           git config user.name "github-actions[bot]"

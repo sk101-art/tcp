@@ -171,7 +171,8 @@ class CopilotRouter:
             if match:
                 target_run_id = match["run_id"]
         if not target_run_id and plan["intent"] in ("run_summary", "explain_decision", "explain_confidence", "evidence_request", "safety_check"):
-            if active_run and active_run.get("run_id") and any(r["run_id"] == active_run["run_id"] for r in recent_runs):
+            if (active_run and active_run.get("run_id") and not str(active_run["run_id"]).startswith("replay-")
+                    and any(r["run_id"] == active_run["run_id"] for r in recent_runs)):
                 target_run_id = active_run["run_id"]
             elif recent_runs:
                 non_rep = next((r for r in recent_runs if r.get("mode") != "replay"), None)
@@ -210,7 +211,9 @@ class CopilotRouter:
                     ]
                 else:
                     ev_rows = []
-            nearest_run = recent_runs[0] if recent_runs else None
+            # "Last incident" means the last real one: never a replay of a recording.
+            real_runs = [r for r in recent_runs if r.get("mode") != "replay" and not str(r.get("run_id", "")).startswith("replay-")]
+            nearest_run = (real_runs or recent_runs or [None])[0]
             if run_record is None and plan["intent"] == "impact_cost" and nearest_run is not None:
                 run_record = nearest_run
                 ev_rows = [
@@ -306,6 +309,47 @@ class CopilotRouter:
                     "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
                 }
             )
+            return self._finish_response(session_id, det, plan, None)
+
+        # Skills are a direct database fact: answer from the skills table, no LLM.
+        if plan["intent"] == "skill_query" and getattr(self, "knowledge_store", None) is not None:
+            from server.knowledge.skills import list_skills
+
+            skills = await asyncio.to_thread(list_skills, self.knowledge_store, None)
+            approved = [k for k in skills if k.get("status") == "approved"]
+            pending = [k for k in skills if k.get("status") in ("candidate", "pending", "proposed")]
+            if approved:
+                names = "; ".join(str(k.get("title") or k.get("skill_id")) for k in approved[:5])
+                ans = (
+                    f"Auto-SRE has learned {len(approved)} approved fix{'es' if len(approved) != 1 else ''}: {names} [1]. "
+                    "When a new incident matches one of these, it offers the known fix first, before running a full debate."
+                )
+            else:
+                ans = "No fixes have been approved as skills yet. A fix becomes a skill after it recovers a service and an operator approves it [1]."
+            if pending:
+                ans += f" {len(pending)} more {'is' if len(pending) == 1 else 'are'} waiting for approval on the Skills page."
+            det = {
+                "mode": "brief",
+                "answer": ans,
+                "sections": {"introduction": ans, "explanation": "", "reasoning": ""},
+                "evidence": [
+                    {"ref": "E1", "evidence_id": f"skill_{k.get('skill_id')}", "kind": "skill",
+                     "ts": k.get("approved_at") or k.get("created_at"), "service": (k.get("signature") or {}).get("service"),
+                     "text": str(k.get("problem_text") or k.get("title")), "source": "skills"}
+                    for k in approved[:3]
+                ],
+                "steps": [],
+                "sufficiency": {"status": "SUFFICIENT", "missing": [], "fresh": True},
+                "follow_ups": ["What did the last incident cost?", "Summarize the last run"],
+                "provider": "engine",
+                "model": "deterministic",
+                "data_as_of": str((snapshot or {}).get("as_of") or "not recorded"),
+                "context_as_of": str((snapshot or {}).get("as_of") or "not recorded"),
+                "depth": plan["depth"],
+                "cached": False,
+                "fallback_reason": None,
+                "latency_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+            }
             return self._finish_response(session_id, det, plan, None)
 
         # Move blocking SQLite + search work to worker thread (§6.2)

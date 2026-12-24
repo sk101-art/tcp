@@ -369,7 +369,7 @@ export const LiveIncidentTheater: React.FC = () => {
             <ReplayBadge replayed={Boolean(runData?.replayed || engineStatus?.replayed || replayToggle)} />
             <LiveTheaterFreshness />
             {streamFailures > 0 && (
-              <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 text-[#8A5D0B] border border-amber-500/40">
+              <span className="text-xs font-mono px-2.5 py-0.5 rounded-full bg-[var(--warn-wash)] text-[var(--warn)] border border-amber-500/40">
                 live stream incomplete — {streamFailures} events lost
               </span>
             )}
@@ -421,7 +421,7 @@ export const LiveIncidentTheater: React.FC = () => {
           <button
             disabled={busyAction || engineOffline}
             onClick={() => handleEngineControl('/api/chaos/recover-all')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-[#A63D2A] text-xs font-bold hover:bg-rose-500/30 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--err-wash)] border border-[var(--bad-line)] text-[var(--err)] text-xs font-bold hover:bg-[var(--err-wash)] disabled:opacity-50"
           >
             Recover All
           </button>
@@ -467,7 +467,7 @@ export const LiveIncidentTheater: React.FC = () => {
           <button
             disabled={busyAction || engineOffline}
             onClick={() => void handleRunScenario('s3')}
-            className="px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-800 text-xs font-medium hover:bg-amber-500/25 disabled:opacity-50"
+            className="px-3 py-1.5 rounded-lg bg-[var(--warn-wash)] border border-amber-500/40 text-amber-800 text-xs font-medium hover:bg-[var(--warn-wash)] disabled:opacity-50"
           >
             [3] S3: Safety veto
           </button>
@@ -478,7 +478,7 @@ export const LiveIncidentTheater: React.FC = () => {
             onClick={() => setReplayToggle((v) => !v)}
             className={`px-2.5 py-1 rounded-lg border text-xs font-mono font-bold ${
               replayToggle || engineStatus?.demo_mode === 'replay'
-                ? 'bg-amber-500/20 border-amber-400 text-[#8A5D0B]'
+                ? 'bg-[var(--warn-wash)] border-amber-400 text-[var(--warn)]'
                 : 'bg-[var(--surface-2)] border-[var(--line-1)] text-[var(--ink-2)] hover:text-[var(--ink-1)]'
             }`}
           >
@@ -509,10 +509,10 @@ export const LiveIncidentTheater: React.FC = () => {
         <div
           role="dialog"
           aria-label="Offline Replay Confirmation"
-          className="rounded-xl border-2 border-amber-400 bg-amber-950/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="rounded-xl border-2 border-amber-400 bg-[var(--warn-wash)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="text-xs font-mono text-amber-100">
-            <p className="font-bold text-[#8A5D0B] text-sm">
+            <p className="font-bold text-[var(--warn)] text-sm">
               Laptop 2 / Ollama is offline — cannot run live scenario {offlineReplayPrompt.toUpperCase()}
             </p>
             <p>Would you like to replay the golden recording for {offlineReplayPrompt.toUpperCase()} instead?</p>
@@ -544,7 +544,7 @@ export const LiveIncidentTheater: React.FC = () => {
               Known Skill Match ({skillMatchEvent.tier} • {Math.round(Number(skillMatchEvent.score || 0) * 100)}%) —{' '}
               {skillMatchEvent.skill.title}
               {skillMatchEvent.skill.retargeted_from && (
-                <span className="ml-2 px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[#8A5D0B] text-[10px]">
+                <span className="ml-2 px-2 py-0.5 rounded bg-[var(--warn-wash)] border border-amber-400/50 text-[var(--warn)] text-[10px]">
                   re-targeted from {skillMatchEvent.skill.retargeted_from}
                 </span>
               )}
@@ -582,9 +582,9 @@ export const LiveIncidentTheater: React.FC = () => {
 
       {/* Prominent Human Approval Banner */}
       {decision?.decision === 'NEEDS_APPROVAL' && decision?.approval_status === 'PENDING_APPROVAL' && (
-        <div className="rounded-xl border-2 border-amber-400 bg-amber-500/15 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="rounded-xl border-2 border-amber-400 bg-[var(--warn-wash)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <div className="text-sm font-bold text-[#8A5D0B]">
+            <div className="text-sm font-bold text-[var(--warn)]">
               Human Approval Required — {decision.action_id}
             </div>
             <div className="text-xs font-mono text-amber-100/80">
@@ -595,14 +595,14 @@ export const LiveIncidentTheater: React.FC = () => {
             <button
               disabled={busyAction}
               onClick={() => void handleActionDecision(decision.action_id, 'approve')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-400 text-black text-sm font-extrabold hover:bg-emerald-300 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[var(--ok)] text-white text-sm font-semibold shadow-[var(--shadow-1)] hover:brightness-110 disabled:opacity-60"
             >
               <CheckCircle2 className="w-4 h-4" /> Approve & Execute (A)
             </button>
             <button
               disabled={busyAction}
               onClick={() => void handleActionDecision(decision.action_id, 'reject')}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-rose-500/25 border border-rose-400/50 text-[#A63D2A] text-xs font-bold hover:bg-rose-500/35 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[var(--err-wash)] border border-rose-400/50 text-[var(--err)] text-xs font-bold hover:bg-rose-500/35 disabled:opacity-50"
             >
               <XCircle className="w-4 h-4" /> Reject (R)
             </button>
@@ -611,8 +611,8 @@ export const LiveIncidentTheater: React.FC = () => {
       )}
 
       {engineOffline && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-950/30 p-4 text-xs font-mono text-[#A63D2A] flex items-center gap-2">
-          <AlertTriangle className="w-4 h-4 text-[#A63D2A] shrink-0" />
+        <div className="rounded-xl border border-rose-500/40 bg-[var(--err-wash)] p-4 text-xs font-mono text-[var(--err)] flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-[var(--err)] shrink-0" />
           Engine control plane is offline (`127.0.0.1:8100`). Start `server/app.py` to stream real runs.
         </div>
       )}
@@ -645,7 +645,7 @@ export const LiveIncidentTheater: React.FC = () => {
         </div>
 
         <div className="rounded-xl border border-[var(--line-1)] bg-[var(--surface-1)] p-4 space-y-3">
-          <h2 className="text-sm font-bold flex items-center gap-2 text-[#2F7F5F]">
+          <h2 className="text-sm font-bold flex items-center gap-2 text-[var(--ok)]">
             <Activity className="w-4 h-4" /> Phase 4 Shadow Sandbox Stages
           </h2>
           <div className="grid grid-cols-2 gap-2">
@@ -654,16 +654,16 @@ export const LiveIncidentTheater: React.FC = () => {
               const st = ev?.status || 'PENDING';
               const badgeColor =
                 st === 'PASSED' || st === 'ATTESTED' || st === 'SUCCESS' || st === 'COMPLETED' || st === 'CAPTURED' || st === 'INJECTED'
-                  ? 'border-emerald-500/40 bg-emerald-950/30 text-[#2F7F5F]'
+                  ? 'border-[var(--ok)]/25 bg-[var(--ok-wash)] text-[var(--ok)]'
                   : st === 'FAILED'
-                  ? 'border-rose-500/40 bg-rose-950/30 text-[#A63D2A]'
+                  ? 'border-[var(--bad-line)] bg-[var(--err-wash)] text-[var(--err)]'
                   : st === 'NOT_APPLICABLE' || st === 'NOT_RUN'
-                  ? 'border-amber-500/40 bg-amber-950/30 text-[#8A5D0B]'
+                  ? 'border-[var(--warn)]/25 bg-[var(--warn-wash)] text-[var(--warn)]'
                   : 'border-[var(--line-1)] bg-[var(--surface-2)] text-[var(--ink-2)]';
               return (
-                <div key={stageName} className={`rounded-lg border px-3 py-2 text-xs font-mono ${badgeColor}`}>
-                  <div className="font-bold">{stageName}</div>
-                  <div className="text-[11px] opacity-90">{st}{ev?.reason_code ? ` (${ev.reason_code})` : ''}</div>
+                <div key={stageName} className={`rounded-xl border px-3 py-2 text-xs ${badgeColor}`}>
+                  <div className="font-semibold text-[13px]">{stageName.replace(/_/g, ' ')}</div>
+                  <div className="text-[11px] font-mono">{st}{ev?.reason_code ? ` (${ev.reason_code})` : ''}</div>
                 </div>
               );
             })}
@@ -674,7 +674,7 @@ export const LiveIncidentTheater: React.FC = () => {
       {/* WP4 Policy Gate, Approvals, Recovery & Audit */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="rounded-xl border border-[var(--line-1)] bg-[var(--surface-1)] p-4 space-y-3">
-          <h2 className="text-sm font-bold flex items-center gap-2 text-[#8A5D0B]">
+          <h2 className="text-sm font-bold flex items-center gap-2 text-[var(--warn)]">
             <ShieldAlert className="w-4 h-4" /> Policy Gate & Operator Approval
           </h2>
           {!decision ? (
@@ -692,7 +692,7 @@ export const LiveIncidentTheater: React.FC = () => {
               </div>
               <ul className="space-y-1 text-[var(--ink-2)] list-disc pl-4">
                 {decision.reasons.map((r, i) => (
-                  <li key={i} className={r.startsWith('VETO:') ? 'text-[#A63D2A] font-bold' : ''}>
+                  <li key={i} className={r.startsWith('VETO:') ? 'text-[var(--err)] font-bold' : ''}>
                     {r}
                   </li>
                 ))}
@@ -702,14 +702,14 @@ export const LiveIncidentTheater: React.FC = () => {
                   <button
                     disabled={busyAction}
                     onClick={() => handleActionDecision(decision.action_id, 'approve')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-bold hover:bg-emerald-400 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--ok)] text-white font-semibold hover:brightness-110 disabled:opacity-60"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" /> Approve & Execute
                   </button>
                   <button
                     disabled={busyAction}
                     onClick={() => handleActionDecision(decision.action_id, 'reject')}
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-[#A63D2A] font-bold hover:bg-rose-500/30 disabled:opacity-50"
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[var(--err-wash)] border border-[var(--bad-line)] text-[var(--err)] font-bold hover:bg-[var(--err-wash)] disabled:opacity-50"
                   >
                     <XCircle className="w-3.5 h-3.5" /> Reject
                   </button>
@@ -733,7 +733,7 @@ export const LiveIncidentTheater: React.FC = () => {
                   MTTR: {recovery.mttr_seconds != null ? `${recovery.mttr_seconds}s` : 'N/A'}
                 </span>
               </div>
-              {recovery.reason && <p className="text-[#8A5D0B]">{recovery.reason}</p>}
+              {recovery.reason && <p className="text-[var(--warn)]">{recovery.reason}</p>}
               <div className="grid grid-cols-2 gap-2 text-[11px]">
                 <div className="rounded bg-[var(--surface-2)] p-2 border border-[var(--line-1)]">
                   <div className="text-[var(--ink-2)] font-bold mb-1">Before</div>

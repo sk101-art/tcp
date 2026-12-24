@@ -81,7 +81,7 @@ export function SkillsPage() {
       </div>
 
       {error && (
-        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-[#A63D2A] text-sm flex items-center gap-2">
+        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-[var(--err)] text-sm flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -103,7 +103,7 @@ export function SkillsPage() {
                       {sk.status}
                     </span>
                     {sk.status === 'demoted' && (
-                      <span className="text-xs text-[#8A5D0B] flex items-center gap-1">
+                      <span className="text-xs text-[var(--warn)] flex items-center gap-1">
                         <ShieldAlert className="w-3.5 h-3.5" />
                         Needs re-approval
                       </span>

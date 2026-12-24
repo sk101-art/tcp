@@ -6,6 +6,12 @@ import re
 from typing import Any, Dict, List, Optional
 
 
+BUSINESS_SERVICES = {
+    "api-gateway", "auth-service", "order-service", "payment-service",
+    "postgres-db", "redis", "rabbitmq",
+}
+
+
 def _fmt_dur(seconds: Any) -> str:
     if seconds is None:
         return "not recorded"
@@ -100,9 +106,10 @@ def explain_confidence(run_record: Optional[Dict[str, Any]]) -> str:
     if not raw_bd:
         return (
             f"The {conf_txt} confidence comes from the multi-agent debate's own scoring before the sandbox ran. "
-            "I don't have the per-component breakdown stored for that older run, so I can't say which part pulled it down; "
-            "generally, weak log grounding or evidence-gate caps hold scores below the 85% auto-execute threshold. "
-            "Newer runs record the full breakdown."
+            "The debate result for this run carries only the final score, not its per-component breakdown, "
+            "so I can't say exactly which part pulled it down. In this system, scores usually stay below the "
+            "85% auto-execute threshold because of weak log grounding or evidence-gate caps, which is why a "
+            "human was asked to approve."
         )
     try:
         bd = json.loads(raw_bd) if isinstance(raw_bd, str) else raw_bd
@@ -469,9 +476,25 @@ def compose_deterministic(
         }
 
     if intent == "status_now" and snapshot:
-        containers = snapshot.get("containers") or []
+        # Business scope = the 7 services customers depend on; shadow copies and the
+        # observability stack are reported separately so counts match the UI.
+        all_containers = snapshot.get("containers") or []
+        containers = [c for c in all_containers if str(c.get("name", "")).lower() in BUSINESS_SERVICES]
+        infra = [c for c in all_containers
+                 if str(c.get("name", "")).lower() not in BUSINESS_SERVICES
+                 and not str(c.get("name", "")).startswith("shadow-")]
         unhealthy = [c for c in containers if c.get("health") not in ("healthy", "unknown")]
         live_ev = build_live_health_evidence(snapshot)
+        q = (question or "").lower()
+        named = next((c for c in containers if str(c.get("name", "")).lower() in q), None)
+        if named is not None and named.get("health") == "healthy" and not unhealthy:
+            ans = (f"{named['name']} isn't down: it's healthy right now, along with the other "
+                   f"{len(containers) - 1} business services [1].")
+            return {
+                "mode": "brief", "answer": ans,
+                "sections": {"introduction": ans, "explanation": "", "reasoning": ""},
+                "evidence": live_ev, "steps": [], "sufficiency": sufficiency, "follow_ups": followups,
+            }
         if unhealthy:
             names = ", ".join(f"{c['name']} ({c['health']})" for c in unhealthy)
             gate_note = ""
@@ -479,7 +502,9 @@ def compose_deterministic(
                 gate_note = f" {active_run.get('run_id')}'s fix is waiting in Live Theater if you want to approve it."
             ans = f"{names} {'is' if len(unhealthy) == 1 else 'are'} down right now [1]. Everything else is healthy [2].{gate_note}"
         else:
-            ans = f"All {len(containers)} monitored containers are healthy right now [1]."
+            infra_ok = sum(1 for c in infra if c.get("health") == "healthy")
+            infra_note = f" Monitoring stack: {infra_ok}/{len(infra)} healthy." if infra else ""
+            ans = f"All {len(containers)} business services are healthy right now, and nothing is at risk [1].{infra_note}"
         return {
             "mode": "brief",
             "answer": ans,
@@ -568,7 +593,8 @@ def compose_deterministic(
             if ledger:
                 act = ledger.get("accumulated_loss") or {}
                 cf = ledger.get("counterfactual_manual_loss") or {}
-                sav = ledger.get("savings") or {}
+                sav_raw = ledger.get("savings")
+                sav = sav_raw or {}
                 unit = ledger.get("currency") or "USD"
                 wait_c = float(ledger.get("approval_wait_cost") or 0.0)
                 preset = ledger.get("preset") or "smb_ecommerce"
@@ -576,8 +602,9 @@ def compose_deterministic(
                     f"Run {rid} ({sc}) on {svc} cost {unit} {act.get('value', 0):.2f} "
                     f"(range {unit} {act.get('low', 0):.2f}–{act.get('high', 0):.2f}) over {ledger.get('duration_minutes', 0):.2f} min "
                     f"[1]. Manual recovery is estimated at {unit} {cf.get('value', 0):.2f} (assumed preset: {preset}), "
-                    f"saving {unit} {sav.get('value', 0):.2f} (range {unit} {sav.get('low', 0):.2f}–{sav.get('high', 0):.2f}); "
-                    f"approval wait cost was {unit} {wait_c:.2f}."
+                    + (f"saving {unit} {sav.get('value', 0):.2f} (range {unit} {sav.get('low', 0):.2f}–{sav.get('high', 0):.2f}); "
+                       if sav_raw else "but the run did not recover, so no savings are claimed; ")
+                    + f"approval wait cost was {unit} {wait_c:.2f}."
                 )
                 selected_ev = impact_ev[:3] if impact_ev else [
                     {

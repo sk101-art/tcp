@@ -13,7 +13,6 @@ $StateRoot = Join-Path $RuntimeRoot "state"
 $LogRoot = Join-Path $RuntimeRoot "logs"
 $StatusRoot = Join-Path $RuntimeRoot "status_bar"
 $StatusScript = Join-Path $PSScriptRoot "status-sync.ps1"
-$ExpectedLaptop1Commit = "66266eeddaef69659f7ee34f85810754b6a09654"
 $Phase1ProcessFile = Join-Path $StateRoot "phase1-processes.json"
 $ResultConsumerPidFile = Join-Path $StateRoot "result-consumer.pid"
 $StatusPidFile = Join-Path $StateRoot "status-sync.pid"
@@ -205,6 +204,10 @@ try {
     Assert-LastExitCode "git submodule update"
     $Laptop1Commit = (& git -C $Laptop1Root rev-parse HEAD).Trim()
     Assert-LastExitCode "Laptop 1 revision check"
+    # The pin is whatever commit tcp_aum records for the laptop1 submodule (git ls-tree),
+    # so bumping the submodule never requires editing this script.
+    $ExpectedLaptop1Commit = ((& git -C $ParentRoot ls-tree HEAD laptop1) -split '\s+')[2]
+    Assert-LastExitCode "Laptop 1 pin lookup"
     if ($Laptop1Commit -ne $ExpectedLaptop1Commit) {
         throw "Laptop 1 is $Laptop1Commit; expected pinned commit $ExpectedLaptop1Commit"
     }

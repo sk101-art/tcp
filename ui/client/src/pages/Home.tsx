@@ -89,7 +89,7 @@ export default function Home() {
           if (biz.length > 0) {
             const h = biz.filter((c: any) => String(c.health || '').toLowerCase() === 'healthy').length;
             setHealthyServices(h);
-            setTotalServices(biz.length);
+            setTotalServices(bizSet.size);
           }
         })
         .catch(() => {});
